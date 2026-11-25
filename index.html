@@ -1,184 +1,67 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-Hant">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PE 本益比分析</title>
-<style>
-:root{--bg:#f6f7f9;--fg:#1c1f24;--card:#fff;--line:#dde1e6;--ac:#e8742a;--g:#1a8a4a;--r:#d33}
-@media(prefers-color-scheme:dark){:root{--bg:#14161a;--fg:#e8eaed;--card:#1f2227;--line:#343a42}}
-*{box-sizing:border-box}html{-webkit-text-size-adjust:100%;touch-action:manipulation}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,"Noto Sans TC",sans-serif;padding:env(safe-area-inset-top) 12px 24px}
-h1{font-size:20px;margin:14px 0 8px}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;overflow-x:auto}
-input,button{font:inherit;font-size:16px;touch-action:manipulation;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
-input{width:100%;min-width:0;min-height:44px;-webkit-appearance:none;appearance:none;-webkit-user-select:text;user-select:text}button{background:var(--ac);color:#fff;border:0;cursor:pointer;min-height:44px}
-.row{display:flex;gap:8px;margin:6px 0}.row>*{flex:1;min-width:0}.tabs button{background:var(--card);color:var(--fg);border:1px solid var(--line)}
-.tabs button.on{background:var(--ac);color:#fff}
-table{border-collapse:collapse;width:100%;text-align:right;font-variant-numeric:tabular-nums}
-th,td{padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left}
-.sum td{font-weight:600;background:rgba(232,116,42,.1)}.neg{color:var(--g)}.pos{color:var(--r)}
-.hl{background:#ffeb3b55}.msg{color:var(--r)}small{opacity:.7}.hide{display:none}.w{display:flex;align-items:center;gap:6px;min-width:0}.w input{flex:1;min-width:0}.x{flex:0 0 52px;min-height:44px;padding:6px;background:var(--line);color:var(--fg);font-size:14px}label{display:block;font-size:13px;opacity:.8}
-@media(max-width:420px){.search-row{flex-wrap:wrap}.search-row .w{flex:1 1 100%}.search-row #go{flex:1 1 100%}}
-</style>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#173c34"><meta name="description" content="本益比計算器：台股五年統計、多年 EPS 預估、自訂 PE 情境、Excel 與 PDF 總結報表。">
+  <title>本益比計算器｜PE Lab</title><link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./calculator.css">
 </head>
 <body>
-<h1 id="title">PE 本益比分析</h1>
-<div class="row tabs"><button id="t1" class="on">① 五年統計</button><button id="t2">② 評價試算</button></div>
+  <a class="skip-link" href="#main">跳至主要內容</a>
+  <aside class="sidebar">
+    <a class="brand" href="#overview"><span class="brand-symbol">p<span>e</span><i></i></span><span>PE Lab<small>本益比計算器</small></span></a>
+    <div class="nav-caption">研究工作台</div>
+    <nav aria-label="主要導覽">
+      <a href="#overview" data-view="overview" aria-current="page"><span class="nav-icon">▦</span>五年統計</a>
+      <a href="#valuation" data-view="valuation"><span class="nav-icon">◇</span>評價試算</a>
+      <a href="#report" data-view="report"><span class="nav-icon">▧</span>總結報表</a>
+      <a href="#library" data-view="library"><span class="nav-icon">▤</span>個股檔案<span id="library-count" class="count">0</span></a>
+    </nav>
+    <div class="sidebar-saved"><div class="nav-caption">最近研究 <span>自動儲存</span></div><div id="recent-list"><p class="sidebar-hint">從一檔股票開始，<br>累積自己的研究資料庫。</p></div></div>
+    <div class="sidebar-bottom"><span class="local-badge">儲存在這台裝置</span><p>個股檔案可下載備份，<br>隨時匯入、接續研究。</p><button class="sidebar-settings" id="settings-button">⚙ 資料連線設定</button></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><div class="breadcrumb">研究工作台 <span>/</span> <strong id="breadcrumb-view">五年統計</strong></div><div class="topbar-meta"><span>FinMind 開放資料</span><a href="https://finmind.github.io/tutor/TaiwanMarket/Technical/" target="_blank" rel="noreferrer">資料說明</a></div></header>
+    <main id="main" tabindex="-1">
+      <section class="page-heading"><div><p class="eyebrow">A CLEARER VIEW OF VALUE</p><h1 id="page-title">用數據，找到估值的尺度。</h1><p id="page-description">從五年歷史到未來假設，把每一份研究好好留下。</p></div><span class="heading-mark" aria-hidden="true">PE<span>LAB</span></span></section>
+      <section class="search-card" aria-label="個股查詢">
+        <form id="search-form"><label for="stock-query">尋找你的下一份研究</label><div class="search-controls"><div class="search-field"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="stock-query" name="stock" placeholder="輸入股票代號或名稱，例如 3037、欣興" value="3037" list="stock-suggestions" autocomplete="off" enterkeyhint="search" required maxlength="60"><datalist id="stock-suggestions"></datalist><button type="button" class="clear-input" id="clear-query" aria-label="清除股票查詢">×</button></div><label class="year-field"><span>統計截止年</span><select id="end-year" aria-label="五年統計截止年度"></select></label><button type="submit" class="button primary" id="search-button">查詢個股</button></div></form>
+        <div class="search-note"><span>最近五個完整年度 · 不含今年</span><span>未還原股價 / 原始單季 EPS</span></div>
+        <div id="search-status" role="status" aria-live="polite"></div><div id="error-message" role="alert" hidden></div>
+      </section>
 
-<div id="p1">
-  <div class="card">
-    <label for="q">股票名稱或代號</label>
-    <div class="row search-row"><div class="w"><input id="q" type="text" inputmode="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例：2330 / 台積電"><button type="button" class="x" data-clear-for="q" aria-label="清除股票名稱或代號">清除</button></div><button type="button" id="go">查詢</button></div>
-    <noscript><div class="msg">此預覽無法執行互動功能，請下載檔案後用 Safari 或 Chrome 開啟。</div></noscript>
-    <div id="stockName" role="status" aria-live="polite"></div>
-    <div id="msg" class="msg"></div>
+      <section id="view-overview" class="view">
+        <div id="welcome" class="welcome-card"><div class="welcome-visual" aria-hidden="true"><span>EPS × PE</span><svg viewBox="0 0 400 120"><path d="M0 100H400M0 60H400M0 20H400" stroke="#dae7e2" stroke-dasharray="4 6"/><path d="M15 90C65 90 60 70 110 77S160 30 200 48S250 28 285 40S325 10 385 15" fill="none" stroke="#2b876e" stroke-width="3"/><circle cx="385" cy="15" r="6" fill="#2b876e"/></svg></div><p class="eyebrow">YOUR RESEARCH STARTS HERE</p><h2>一檔股票，五年的脈絡。</h2><p>輸入股票代號或名稱，查看 EPS、年度價格高低與本益比。<br>異常行情會先檢核，研究結果也會自動保存。</p><div class="feature-pills"><span>有效行情檢核</span><span>Excel 完整匯出</span><span>個股檔案備份</span></div><button type="button" class="text-button" id="example-search">開始研究 3037 欣興</button></div>
+        <div id="research" hidden>
+          <div class="research-heading"><div class="stock-identity"><span class="stock-avatar" id="stock-avatar"></span><div><div class="stock-title-row"><h2 id="stock-title"></h2><span class="tag" id="stock-industry"></span></div><p id="stock-meta"></p></div></div><div class="research-actions"><button class="button" id="save-file">下載個股檔案</button><button class="button primary" id="export-excel"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v10m-4-4 4 4 4-4M3 12v5h14v-5"/></svg>匯出 Excel</button></div></div>
+          <p id="save-status" class="save-status" role="status"></p>
+          <div class="metric-grid">
+            <article class="metric"><p>最近有效收盤價 <span>TWD</span></p><strong id="metric-close">—</strong><small id="metric-date"></small></article>
+            <article class="metric"><p>全年 EPS 合計平均 <span>元 / 股</span></p><strong id="metric-eps">—</strong><small id="metric-eps-note"></small></article>
+            <article class="metric"><p>歷史 PE 低 / 高均值 <span>倍</span></p><strong id="metric-pe">—</strong><small id="metric-pe-note"></small></article>
+            <article class="metric quality-metric"><p>資料檢核</p><strong id="metric-quality">—</strong><button id="open-audit" class="text-button">查看檢核紀錄</button></article>
+          </div>
+          <section class="panel forecast-panel"><div class="panel-heading"><div><h3>未來 EPS 與目前 PE</h3><p>三組年度可自行修改；目前 PE = 目前股價 ÷ 該年度預估 EPS。</p></div><a class="button" href="#valuation">調整 PE 情境</a></div><div class="overview-current"><label for="overview-current">目前股價（元）</label><input id="overview-current" data-current type="text" inputmode="decimal" autocomplete="off" placeholder="目前股價"><span>與評價試算、報表同步</span></div><div id="overview-forecasts" class="forecast-grid"></div><p class="forecast-disclaimer">預估 EPS 由你自行輸入，與上方已公告的歷史 EPS 分開計算。</p><p class="legacy-forecast-note" hidden>已將舊版的單一 EPS 保留於第一組，請確認其年度與預估值。</p></section>
+          <section class="panel statistics-panel"><div class="panel-heading"><div><h3>五年統計</h3><p id="period-label"></p></div><span class="subtle-tag">金額單位：新台幣元</span></div><div class="table-scroll" tabindex="0" aria-label="五年統計表，可水平捲動"><table id="statistics-table"><thead><tr><th scope="col">民國年度</th><th scope="col">稅後 EPS 合計</th><th scope="col">最高價</th><th scope="col">最低價</th><th scope="col">PE 高</th><th scope="col">PE 低</th><th scope="col">資料檢核</th></tr></thead><tbody id="statistics-body"></tbody><tfoot id="statistics-foot"></tfoot></table></div><div class="table-footnotes"><p id="average-note"></p><p>EPS 為原始單季合計，非重編年報值；PE 高／低 = 年度高／低價 ÷ 年度 EPS。缺值以「—」表示，異常價格不補 0。</p></div></section>
+          <div class="lower-grid"><section class="panel price-panel"><div class="panel-heading"><div><h3>年度價格區間</h3><p>每年的低點與高點，放在同一尺度。</p></div><span class="legend"><i></i>低價 — 高價</span></div><div id="price-chart" role="img" aria-label="五年年度價格區間"></div><p class="chart-note">未還原價格；跨年比較須留意配股、分割與面額變更。</p></section><section class="panel report-panel"><div class="panel-heading"><div><h3>研究摘要</h3><p>依本次檢核後資料產生</p></div><button class="icon-button" id="download-report" aria-label="下載研究摘要" title="下載研究摘要">▤</button></div><div id="report-summary"></div><button id="copy-report" class="text-button">複製完整摘要</button></section></div>
+          <details class="method-panel"><summary>計算方法與資料使用說明</summary><p id="method-text"></p><p>四季齊全才視為全年 EPS；目前市場為興櫃且僅有 6/30、12/31 時，視為上下半年合計。行情涵蓋 12 個月才納入年度價格均值，這項檢核不保證每日資料完整。配股、分割、面額變更年度須另核對 EPS 股數基準，暫不納入 PE。</p><p>資料檢核只過濾明確不適用的紀錄，不能保證資料供應商完全無誤。最新收盤價會標示日期，並非即時報價；預估 EPS 可自行調整。</p><p><a href="https://finmind.github.io/tutor/TaiwanMarket/Technical/" target="_blank" rel="noreferrer">FinMind 行情說明</a> · <a href="https://finmind.github.io/tutor/TaiwanMarket/Fundamental/" target="_blank" rel="noreferrer">FinMind EPS 與公司行動說明</a></p></details>
+        </div>
+      </section>
+
+      <section id="view-valuation" class="view" hidden>
+        <div class="section-intro"><div><p class="eyebrow">VALUATION SANDBOX</p><h2>用你的 EPS 與 PE，試算未來幾年。</h2><p>年度、EPS 與情境倍數都能自行調整，輸入後立即重算。</p></div><span id="valuation-stock" class="tag">可直接輸入試算</span></div>
+        <div class="valuation-layout"><section class="panel assumptions"><h3>試算假設</h3><form id="valuation-form"><div class="current-assumption"><label for="current-price">目前股價（元）</label><input id="current-price" data-current type="text" inputmode="decimal" placeholder="輸入正值股價" autocomplete="off"><small id="current-price-note">可手動輸入；查詢後帶入最近有效收盤價。</small></div><div id="valuation-forecasts" class="forecast-inputs"></div><p class="legacy-forecast-note" hidden>已保留舊版 EPS，請確認第一組的年度與預估值。</p><button class="button primary" type="submit">儲存試算假設</button><div id="valuation-error" role="status" aria-live="polite"></div></form><div class="assumption-note">各年目前 PE = 目前股價 ÷ 預估 EPS。情境價 = EPS × 情境 PE；價差報酬不含股利、手續費與稅。</div></section><div class="valuation-output"><section class="panel scenario-settings"><div class="panel-heading"><div><h3>自訂本益比情境</h3><p>以預期 PE 為中心上下延伸；表格內每列 PE 也可手動修改。</p></div></div><div class="pe-controls"><label>預期 PE（倍）<input id="pe-center" data-scenario="center" type="text" inputmode="decimal" autocomplete="off"></label><label>每階間距（倍）<input id="pe-step" data-scenario="step" type="text" inputmode="decimal" autocomplete="off"></label><label>上下各幾檔<select id="pe-steps" data-scenario="steps"><option value="1">1 檔</option><option value="2">2 檔</option><option value="3">3 檔</option><option value="4">4 檔</option><option value="5">5 檔</option></select></label><button type="button" id="reset-scenarios" class="button">重設等距情境</button></div><p id="scenario-status" class="scenario-status" role="status" aria-live="polite"></p></section><div class="scenario-cards" id="scenario-cards"></div><section class="panel scenario-table-panel"><div class="panel-heading"><div><h3>各年度本益比情境表</h3><p id="current-pe-label">輸入股價與各年 EPS 後查看試算。</p></div><a href="#report" class="text-button">查看總結報表</a></div><div class="table-scroll" tabindex="0" aria-label="各年情境價格與報酬，可水平捲動"><table id="valuation-table"><thead id="valuation-head"></thead><tbody id="valuation-body"></tbody></table></div><p class="scenario-table-note">修改預期 PE、間距或檔數會重新產生等距情境。空白、非正值 EPS 或重複年度不會產生該年的 PE 與情境價。</p></section></div></div>
+        <section class="panel smile-panel"><div class="panel-heading"><div><h3>PE 微笑曲線</h3><p>低、高代表值取最接近預期 PE 的上下兩檔；曲線為情境示意。</p></div><label class="smile-year-label">查看年度<select id="smile-year" aria-label="微笑曲線年度"><option value="0">第一組</option><option value="1">第二組</option><option value="2">第三組</option></select></label></div><div id="smile-chart" class="smile-chart"></div></section>
+      </section>
+
+      <section id="view-report" class="view" hidden><div class="section-intro report-controls"><div><p class="eyebrow">RESEARCH SUMMARY</p><h2>把這次研究，整理成一份報表。</h2><p>同步整合五年統計、三組年度預估與自訂 PE 情境。</p></div><button type="button" id="export-pdf" class="button primary" disabled>匯出 PDF</button></div><div class="panel report-options"><label for="report-notes">報表備註（選填）</label><textarea id="report-notes" maxlength="600" rows="3" placeholder="可記下預估 EPS 與預期 PE 的依據，會一起放入報表。"></textarea><p>按「匯出 PDF」後，在瀏覽器列印視窗選擇「另存為 PDF」。報表使用 A4 版面，會自動隱藏操作介面。</p></div><div id="report-document"><div class="empty-library">先查詢或開啟個股，再產生總結報表。</div></div></section>
+
+      <section id="view-library" class="view" hidden><div class="section-intro"><div><p class="eyebrow">YOUR RESEARCH LIBRARY</p><h2>每一次研究，都有跡可循。</h2><p>成功查詢後自動儲存；同一個股與截止年度會更新為最新一份。</p></div><button class="button primary" id="import-button">匯入個股檔案</button></div><div class="library-notice"><span>▤</span><p>資料保存在目前瀏覽器，不會自動同步至其他裝置。下載個股 JSON 檔即可備份或換機；清除瀏覽器資料會一併移除這裡的紀錄。</p></div><label class="library-filter">篩選已存個股<input type="search" id="library-filter" placeholder="股票代號或名稱"></label><div id="library-list" class="library-grid"></div></section>
+      <footer class="page-footer"><span>本益比計算器 <i>·</i> 把研究留給自己，把數據看得更清楚。</span><span>資料來源 FinMind · 試算結果取決於輸入假設</span></footer>
+    </main>
   </div>
-  <div class="card" id="out1"><small>資料來源:FinMind 開放資料(免費)。年度為民國年,不含今年。</small></div>
-</div>
-
-<div id="p2" class="hide">
-  <div class="card">
-    <label for="cur">目前股價</label><div class="w"><input id="cur" type="text" inputmode="decimal" autocomplete="off"><button type="button" class="x" data-clear-for="cur" aria-label="清除目前股價">清除</button></div>
-    <label for="feps">預估 EPS(預設為最近一年 EPS,可自行改成法人預估值)</label><div class="w"><input id="feps" type="text" inputmode="decimal" autocomplete="off"><button type="button" class="x" data-clear-for="feps" aria-label="清除預估 EPS">清除</button></div>
-    <label for="nav">淨值(容忍價,每股淨值,自行輸入)</label><div class="w"><input id="nav" type="text" inputmode="decimal" autocomplete="off"><button type="button" class="x" data-clear-for="nav" aria-label="清除淨值">清除</button></div>
-    <div class="row"><button id="calc">計算</button></div>
-  </div>
-  <div class="card" id="out2"></div>
-  <div class="card" id="smile"></div>
-</div>
-
-<script>
-const API='https://api.finmindtrade.com/api/v4/data';
-const $=id=>document.getElementById(id);
-const f=(n,d=2)=>Number(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
-let S=null; // 統計結果
-
-async function fm(ds,id,start){
-  const u=`${API}?dataset=${ds}${id?`&data_id=${id}`:''}${start?`&start_date=${start}`:''}`;
-  const j=await (await fetch(u)).json();
-  if(j.status!==200) throw new Error(j.msg||'API 錯誤');
-  return j.data;
-}
-let stockListPromise=null;
-function stockList(){
-  if(!stockListPromise){
-    stockListPromise=fm('TaiwanStockInfo').then(list=>{
-      if(!Array.isArray(list)||!list.length) throw new Error('股票名單暫時無法取得');
-      return list;
-    }).catch(e=>{stockListPromise=null;throw e;});
-  }
-  return stockListPromise;
-}
-const normalizeQuery=q=>q.trim().replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).toUpperCase();
-async function resolve(q){
-  q=normalizeQuery(q);
-  if(!q) throw new Error('請輸入股票名稱或代號');
-  const list=await stockList();
-  const hit=list.find(x=>x.stock_id===q)||list.find(x=>x.stock_name===q)||
-    (!/^\d{4,6}[A-Z]{0,2}$/.test(q)&&list.find(x=>x.stock_name.includes(q)));
-  if(!hit) throw new Error('找不到此股票名稱或代號');
-  return {id:hit.stock_id,name:hit.stock_name};
-}
-let nameTimer=null,nameRequest=0;
-async function showStockName(){
-  const request=++nameRequest, query=$('q').value;
-  if(!query.trim()){$('stockName').textContent='';return;}
-  $('stockName').textContent='查詢個股名稱中…';
-  try{
-    const s=await resolve(query);
-    if(request!==nameRequest||query!==$('q').value) return;
-    $('stockName').textContent=`${s.id} ${s.name}`;
-  }catch(e){
-    if(request!==nameRequest||query!==$('q').value) return;
-    $('stockName').textContent=e.message+'，可按查詢重試';
-  }
-}
-const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
-
-async function run(){
-  $('msg').textContent='查詢中…';
-  try{
-    const s=await resolve($('q').value);
-    $('stockName').textContent=`${s.id} ${s.name}`;
-    $('title').textContent=`${s.id} ${s.name}`;
-    const Y=new Date().getFullYear(), start=`${Y-5}-01-01`;
-    const [eps,px]=await Promise.all([fm('TaiwanStockFinancialStatements',s.id,start),fm('TaiwanStockPrice',s.id,start)]);
-    const rows=[];
-    for(let y=Y-5;y<Y;y++){
-      const q=eps.filter(e=>e.type==='EPS'&&e.date.startsWith(y));
-      const p=px.filter(d=>d.date.startsWith(y));
-      if(!q.length||!p.length) continue;
-      const E=q.reduce((a,b)=>a+b.value,0);
-      const hi=Math.max(...p.map(d=>d.max)), lo=Math.min(...p.map(d=>d.min));
-      rows.push({y:y-1911,eps:E,n:q.length,hi,lo,peH:hi/E,peL:lo/E});
-    }
-    if(!rows.length) throw new Error('查無資料');
-    S={id:s.id,name:s.name,rows,
-      avgEps:avg(rows.map(r=>r.eps)),maxEps:Math.max(...rows.map(r=>r.eps)),
-      avgHi:avg(rows.map(r=>r.hi)),avgLo:avg(rows.map(r=>r.lo)),
-      maxP:Math.max(...rows.map(r=>r.hi)),minP:Math.min(...rows.map(r=>r.lo)),
-      avgH:avg(rows.map(r=>r.peH)),avgL:avg(rows.map(r=>r.peL)),
-      maxPE:Math.max(...rows.map(r=>r.peH)),minPE:Math.min(...rows.map(r=>r.peL))};
-    render1(); $('msg').textContent='';
-    $('feps').value=rows[rows.length-1].eps.toFixed(2);
-  }catch(e){$('msg').textContent='⚠ '+e.message+'(若是網路問題,請確認 FinMind 可連線)';}
-}
-function render1(){
-  const r=S.rows;
-  let h=`<table><tr><th>年度</th><th>稅後EPS</th><th>最高價</th><th>最低價</th><th>PE高</th><th>PE低</th></tr>`;
-  r.forEach(x=>h+=`<tr><td>${x.y}${x.n<4?'*':''}</td><td>${f(x.eps)}</td><td>${f(x.hi)}</td><td>${f(x.lo)}</td><td>${f(x.peH,1)}</td><td>${f(x.peL,1)}</td></tr>`);
-  h+=`<tr class="sum"><td>五年均值</td><td>${f(S.avgEps)}</td><td>${f(S.avgHi)}</td><td>${f(S.avgLo)}</td><td>${f(S.avgH,2)}</td><td>${f(S.avgL,2)}</td></tr>
-  <tr class="sum"><td>最大/最小</td><td>${f(S.maxEps)}</td><td>${f(S.maxP)}</td><td>${f(S.minP)}</td><td>${f(S.maxPE,1)}</td><td>${f(S.minPE,1)}</td></tr></table>
-  <small>* 該年度不足 4 季 EPS。股價為未還原價,EPS 為各季加總。</small>`;
-  $('out1').innerHTML=h; $('title').textContent=`${S.id} ${S.name}`;
-}
-
-const PES=[10,11,13,15,17,19,21,23,25,30];
-const ZONE=pe=>pe<11?'淨值區':pe<=15?'低PE':pe<=21?'預期PE':'高PE';
-const REP={13:'低PE均值',19:'中PE均值',25:'高PE均值'};
-const num=id=>parseFloat(($(id).value||'').replace(/,/g,''));
-function calc(){
-  if(!S){alert('請先在①查詢個股');return;}
-  const cur=num('cur'), eps=num('feps'), nav=num('nav');
-  if(!cur||!eps){alert('請輸入目前股價與預估EPS');return;}
-  let h=`<table><tr><th>PE</th><th>價格</th><th>報酬</th><th></th></tr>`;
-  PES.forEach(pe=>{
-    const p=eps*pe, r=(p-cur)/cur*100;
-    h+=`<tr class="${REP[pe]?'hl':''}"><td>${pe}</td><td>${f(p,0)}</td><td class="${r>=0?'pos':'neg'}">${f(r,0)}%</td><td>${REP[pe]||ZONE(pe)}</td></tr>`;
-  });
-  $('out2').innerHTML=h+`</table><small>PE 30 以內分三區:低 11–15、預期 17–21、高 23–30(代表值 13 / 19 / 25)。報酬 = (PE價格 − 目前股價) ÷ 目前股價。目前股價相當於 PE ${f(cur/eps,1)}。歷史參考:五年 PE高均值 ${f(S.avgH,1)}、PE低均值 ${f(S.avgL,1)}。</small>`;
-  drawSmile(eps,nav);
-}
-function drawSmile(eps,nav){
-  const L=[['高PE',25,'23–30',60],['預期PE',19,'17–21',130],['低PE',13,'11–15',200]];
-  let s=`<svg viewBox="0 0 360 300" width="100%"><path d="M70 30 Q180 440 290 30" fill="none" stroke="#e8742a" stroke-width="3"/>`;
-  L.forEach(([n,pe,rg,y])=>{
-    s+=`<line x1="40" x2="320" y1="${y}" y2="${y}" stroke="currentColor" opacity=".6"/>
-    <text x="6" y="${y-6}" font-size="12" fill="currentColor">${n}</text>
-    <text x="354" y="${y-6}" font-size="12" text-anchor="end" fill="currentColor">${rg}</text>
-    <text x="180" y="${y-6}" font-size="12" text-anchor="middle" fill="currentColor">PE=${pe}，價格=${f(pe*eps,0)}元</text>`;});
-  s+=`<text x="180" y="272" font-size="13" text-anchor="middle" fill="currentColor">淨值(容忍價)=${nav?f(nav,0)+'元':'未輸入'}</text></svg>`;
-  $('smile').innerHTML=s;
-}
-document.querySelectorAll('[data-clear-for]').forEach(button=>{
-  button.addEventListener('click',()=>{
-    const input=$(button.dataset.clearFor);
-    input.value='';
-    input.focus();
-    input.dispatchEvent(new Event('input',{bubbles:true}));
-  });
-});
-function onQueryInput(e){
-  clearTimeout(nameTimer);++nameRequest;
-  $('stockName').textContent='';
-  if(e.isComposing) return;
-  if($('q').value.trim()) nameTimer=setTimeout(showStockName,350);
-}
-$('q').addEventListener('input',onQueryInput);
-$('q').addEventListener('compositionstart',()=>{clearTimeout(nameTimer);++nameRequest;});
-$('q').addEventListener('compositionend',onQueryInput);
-$('go').onclick=run; $('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();run();}}; $('calc').onclick=calc;
-$('t1').onclick=()=>tab(1); $('t2').onclick=()=>tab(2);
-function tab(n){$('p1').classList.toggle('hide',n!==1);$('p2').classList.toggle('hide',n!==2);$('t1').classList.toggle('on',n===1);$('t2').classList.toggle('on',n===2);}
-</script>
+  <dialog id="settings-dialog"><div class="dialog-heading"><div><p class="eyebrow">DATA CONNECTION</p><h2>資料連線設定</h2></div><button class="icon-button close-dialog" aria-label="關閉設定">×</button></div><p>預設使用 FinMind 公開 API。若遇到額度限制或需要登入，可填入自己的 Token。</p><form id="settings-form"><label for="finmind-token">FinMind API Token（選填）</label><input id="finmind-token" type="password" autocomplete="off" placeholder="只保留在目前分頁的記憶體"><p class="muted">Token 只會送給 FinMind，不會存入個股檔案、Excel 或瀏覽器資料庫。重新整理後需再次輸入。</p><button class="button primary" type="submit">套用設定</button></form></dialog>
+  <dialog id="audit-dialog" class="audit-dialog"><div class="dialog-heading"><div><p class="eyebrow">DATA QUALITY</p><h2>每筆排除，都有原因。</h2></div><button class="icon-button close-dialog" aria-label="關閉檢核紀錄">×</button></div><p id="audit-description"></p><div id="audit-warnings"></div><div class="table-scroll"><table><thead><tr><th>日期</th><th>來源</th><th>原始低價 / EPS</th><th>排除原因</th></tr></thead><tbody id="audit-body"></tbody></table></div></dialog>
+  <input id="import-file" type="file" accept=".json,application/json" hidden><div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <noscript>請啟用 JavaScript，以使用股票查詢、試算與個股儲存功能。</noscript><script type="module" src="./app.js"></script>
 </body>
 </html>
