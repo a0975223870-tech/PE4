@@ -72,6 +72,6 @@
   <dialog id="settings-dialog"><div class="dialog-heading"><div><p class="eyebrow">DATA CONNECTION</p><h2>資料連線設定</h2></div><button class="icon-button close-dialog" aria-label="關閉設定">×</button></div><p>預設使用 FinMind 公開 API。若遇到額度限制或需要登入，可填入自己的 Token。</p><form id="settings-form"><label for="finmind-token">FinMind API Token（選填）</label><input id="finmind-token" type="password" autocomplete="off" placeholder="只保留在目前分頁的記憶體"><p class="muted">Token 只會送給 FinMind，不會存入個股檔案、Excel 或瀏覽器資料庫。重新整理後需再次輸入。</p><button class="button primary" type="submit">套用設定</button></form></dialog>
   <dialog id="audit-dialog" class="audit-dialog"><div class="dialog-heading"><div><p class="eyebrow">DATA QUALITY</p><h2>每筆排除，都有原因。</h2></div><button class="icon-button close-dialog" aria-label="關閉檢核紀錄">×</button></div><p id="audit-description"></p><div id="audit-warnings"></div><div class="table-scroll"><table><thead><tr><th>日期</th><th>來源</th><th>原始低價 / EPS</th><th>排除原因</th></tr></thead><tbody id="audit-body"></tbody></table></div></dialog>
   <input id="import-file" type="file" accept=".json,application/json" hidden><div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <noscript>請啟用 JavaScript，以使用股票查詢、試算與個股儲存功能。</noscript><script type="module" src="./app.js?v=20261126-compact"></script>
+  <noscript>請啟用 JavaScript，以使用股票查詢、試算與個股儲存功能。</noscript><script type="module" src="./app.js?v=20261127-reference"></script>
 </body>
 </html>

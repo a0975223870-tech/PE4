@@ -1,5 +1,5 @@
 import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js';
-import { exportWorkbook } from './excel.js';
+import { exportWorkbook } from './excel.js?v=20261127-reference';
 import { createCalculator } from './calculator.js?v=20261126';
 import { reportMarkup } from './report.js';
 import * as storage from './storage.js';
