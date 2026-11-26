@@ -71,44 +71,37 @@
   .statistics-panel .subtle-tag { font-size: .75rem; max-width: none; white-space: nowrap; flex-shrink: 0; }
   .statistics-table-view { display: none; }
   .mobile-statistics { display: block; }
-  .mobile-statistics-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .mobile-statistics-summary > div { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; background: #eef5ef; border: 1px solid #dce8dc; padding: 15px 13px; border-radius: 11px; }
-  .mobile-statistics-summary > div > span { color: #5e7b65; font-size: .875rem; line-height: 1.7; }
-  .mobile-statistics-summary strong { color: #285a3b; font-size: clamp(1.1rem, 5.4vw, 1.4rem); font-weight: 500; letter-spacing: -.5px; white-space: nowrap; }
-  .mobile-statistics-summary strong small { font-size: .75rem; }
-  .mobile-statistics-summary strong i { color: #9db6a0; font-style: normal; margin: 0 2px; }
-  .mobile-statistics-summary > div > small { font-size: .75rem; color: #758c7b; line-height: 1.7; }
-  .year-card-caption { display: flex; align-items: center; justify-content: space-between; margin: 21px 0 12px; font-size: .875rem; font-weight: 500; }
-  .year-card-caption span { font-size: .75rem; color: #85998a; font-weight: 400; }
-  .statistics-cards { display: grid; gap: 12px; }
-  .year-stat-card { background: white; border: 1px solid #dfe8e1; border-radius: 12px; padding: 17px 18px 15px; font-variant-numeric: tabular-nums; min-width: 0; }
-  .year-stat-card > header { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-  .year-stat-year h4 { font-size: 1.55rem; font-weight: 600; margin: 0 0 6px; letter-spacing: -.7px; }
-  .year-stat-year h4 span { font-size: .875rem; font-weight: 400; letter-spacing: 0; }
-  .year-stat-year > small { color: #8e9d93; font-size: .75rem; }
-  .year-stat-eps { text-align: right; }
-  .year-stat-eps > span { display: block; font-size: .875rem; color: #718879; margin-bottom: 7px; }
-  .year-stat-eps > strong { font-size: 1.4rem; font-weight: 500; letter-spacing: -.5px; }
-  .year-stat-eps strong small { font-size: .75rem; color: #8b9b90; font-weight: 400; }
-  .year-stat-eps > small { display: block; font-size: .75rem; margin-top: 5px; }
-  .year-stat-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 15px 0 12px; padding: 0; border-top: 1px solid #eaf0ea; border-bottom: 1px solid #eaf0ea; }
-  .year-stat-values > div { padding: 12px 0; min-width: 0; }
-  .year-stat-values > div:nth-child(even) { padding-left: 17px; }
-  .year-stat-values > div:nth-child(-n+2) { border-bottom: 1px solid #eef2ee; }
-  .year-stat-values dt { color: #768b7c; font-size: .875rem; margin-bottom: 7px; }
-  .year-stat-values dd { margin: 0; font-size: 1.25rem; font-weight: 500; white-space: nowrap; letter-spacing: -.3px; }
-  .year-stat-values dd small { color: #8d9f92; font-size: .75rem; font-weight: 400; }
-  .year-stat-card > footer { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .year-stat-card .quality-label { font-size: .75rem; line-height: 1.8; padding: 3px 7px; }
-  .year-stat-card > footer > span:last-child { color: #8d9c92; font-size: .75rem; line-height: 1.8; }
-  .year-stat-warning { color: #a37532; line-height: 1.8; }
-  .year-stat-card > p { margin: 10px 0 0; font-size: .875rem; }
+  .compact-statistics-note { font-size: .75rem; color: #7e9284; line-height: 1.8; margin: 0 0 12px; }
+  .statistics-compact + .compact-statistics-note { margin-top: 12px; }
+  .statistics-compact { border: 1px solid #dfe8e1; border-radius: 10px; overflow: hidden; background: white; }
+  #compact-statistics-table { width: 100%; min-width: 0; table-layout: fixed; font-variant-numeric: tabular-nums; white-space: normal; }
+  .compact-year-col { width: 14%; }
+  .compact-eps-col { width: 20%; }
+  .compact-price-col { width: 38%; }
+  .compact-pe-col { width: 28%; }
+  #compact-statistics-table th,
+  #compact-statistics-table td { padding: 9px 6px; background: transparent; border-bottom: 1px solid #e9eee9; font-size: .875rem; line-height: 1.6; font-weight: 400; position: static; overflow-wrap: anywhere; }
+  #compact-statistics-table th:first-child { padding-left: 4px; padding-right: 4px; text-align: center; border-right: 0; }
+  #compact-statistics-table thead th { background: #f3f7f3; color: #718676; padding-top: 12px; padding-bottom: 12px; font-weight: 500; text-align: right; }
+  #compact-statistics-table thead th:first-child { text-align: center; }
+  #compact-statistics-table tbody th { color: #354f3d; font-weight: 500; }
+  #compact-statistics-table td.compact-eps { font-size: .9375rem; font-weight: 500; color: #294b37; }
+  #compact-statistics-table .compact-range { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; min-width: 0; }
+  #compact-statistics-table .compact-range + .compact-range { margin-top: 5px; }
+  #compact-statistics-table .compact-range > span:first-child { color: #8a9a8d; font-size: .75rem; flex-shrink: 0; }
+  #compact-statistics-table .compact-range-value { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+  #compact-statistics-table tfoot th,
+  #compact-statistics-table tfoot td { background: #eef5ed; font-size: .875rem; color: #3c6145; }
+  #compact-statistics-table tfoot tr:last-child th,
+  #compact-statistics-table tfoot tr:last-child td { background: #f7faf7; border-bottom: 0; }
+  .compact-check-mark { color: #aa7932; font-size: .75rem; vertical-align: super; }
   .statistics-extra { margin-top: 14px; border: 1px solid #dfe8e1; border-radius: 10px; background: white; padding: 0 16px; }
   .statistics-extra > summary { padding: 16px 0; font-size: .875rem; color: #51755c; cursor: pointer; }
-  .statistics-extra dl { margin: 0 0 10px; }
-  .statistics-extra dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 11px 0; border-top: 1px solid #edf1ed; }
-  .statistics-extra dt { font-size: .875rem; color: #7c8d81; line-height: 1.8; }
-  .statistics-extra dd { font-size: .9375rem; margin: 0; text-align: right; line-height: 1.8; font-variant-numeric: tabular-nums; }
+  .compact-audit-row { padding: 13px 0; border-top: 1px solid #edf1ed; }
+  .compact-audit-row h4 { margin: 0 0 7px; font-size: .875rem; font-weight: 500; }
+  .compact-audit-row h4 small { font-size: .75rem; color: #8a9a8d; font-weight: 400; }
+  .compact-audit-row p { font-size: .875rem; color: #7b8d80; line-height: 1.8; margin: 4px 0; }
+  .compact-audit-row .compact-audit-warning { color: #a37532; }
   .statistics-panel > .table-footnotes { margin-top: 14px; padding: 13px 15px; background: #f9fbf9; border: 1px solid #e0e9e1; border-radius: 9px; }
   .statistics-panel > .table-footnotes p { font-size: .75rem; line-height: 1.9; }
 

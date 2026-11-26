@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#173c34"><meta name="description" content="本益比計算器：台股五年統計、多年 EPS 預估、自訂 PE 情境、Excel 與 PDF 總結報表。">
-  <title>本益比計算器｜PE Lab</title><link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./calculator.css"><link rel="stylesheet" href="./mobile.css?v=20261126">
+  <title>本益比計算器｜PE Lab</title><link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./calculator.css"><link rel="stylesheet" href="./mobile.css?v=20261126-compact">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至主要內容</a>
@@ -44,10 +44,10 @@
           <section class="panel statistics-panel">
             <div class="panel-heading"><div><h3>五年統計</h3><p id="period-label"></p></div><span class="subtle-tag">金額單位：新台幣元</span></div>
             <div class="mobile-statistics">
-              <div id="mobile-statistics-summary" class="mobile-statistics-summary"></div>
-              <p class="year-card-caption">逐年明細 <span>由新到舊</span></p>
-              <div id="statistics-cards" class="statistics-cards"></div>
-              <details class="statistics-extra"><summary>價格平均與歷史極值</summary><div id="statistics-extra-values"></div></details>
+              <p class="compact-statistics-note">EPS：元／股 · 股價：元 · PE：倍</p>
+              <div id="statistics-compact" class="statistics-compact"></div>
+              <p class="compact-statistics-note">＊ 代表該年度有資料須留意，可展開下方檢核說明。</p>
+              <details class="statistics-extra"><summary>查看各年度資料檢核</summary><div id="statistics-extra-values"></div></details>
             </div>
             <div class="table-scroll statistics-table-view" tabindex="0" aria-label="五年統計表，可水平捲動"><table id="statistics-table"><thead><tr><th scope="col">民國年度</th><th scope="col">稅後 EPS 合計</th><th scope="col">最高價</th><th scope="col">最低價</th><th scope="col">PE 高</th><th scope="col">PE 低</th><th scope="col">資料檢核</th></tr></thead><tbody id="statistics-body"></tbody><tfoot id="statistics-foot"></tfoot></table></div>
             <div class="table-footnotes"><p id="average-note"></p><p>EPS 為原始單季合計，非重編年報值；PE 高／低 = 年度高／低價 ÷ 年度 EPS。缺值以「—」表示，異常價格不補 0。</p></div>
@@ -72,6 +72,6 @@
   <dialog id="settings-dialog"><div class="dialog-heading"><div><p class="eyebrow">DATA CONNECTION</p><h2>資料連線設定</h2></div><button class="icon-button close-dialog" aria-label="關閉設定">×</button></div><p>預設使用 FinMind 公開 API。若遇到額度限制或需要登入，可填入自己的 Token。</p><form id="settings-form"><label for="finmind-token">FinMind API Token（選填）</label><input id="finmind-token" type="password" autocomplete="off" placeholder="只保留在目前分頁的記憶體"><p class="muted">Token 只會送給 FinMind，不會存入個股檔案、Excel 或瀏覽器資料庫。重新整理後需再次輸入。</p><button class="button primary" type="submit">套用設定</button></form></dialog>
   <dialog id="audit-dialog" class="audit-dialog"><div class="dialog-heading"><div><p class="eyebrow">DATA QUALITY</p><h2>每筆排除，都有原因。</h2></div><button class="icon-button close-dialog" aria-label="關閉檢核紀錄">×</button></div><p id="audit-description"></p><div id="audit-warnings"></div><div class="table-scroll"><table><thead><tr><th>日期</th><th>來源</th><th>原始低價 / EPS</th><th>排除原因</th></tr></thead><tbody id="audit-body"></tbody></table></div></dialog>
   <input id="import-file" type="file" accept=".json,application/json" hidden><div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <noscript>請啟用 JavaScript，以使用股票查詢、試算與個股儲存功能。</noscript><script type="module" src="./app.js?v=20261126"></script>
+  <noscript>請啟用 JavaScript，以使用股票查詢、試算與個股儲存功能。</noscript><script type="module" src="./app.js?v=20261126-compact"></script>
 </body>
 </html>
