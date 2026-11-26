@@ -21,6 +21,7 @@ export function createCalculator({ onChange, getHistoryPE }) {
     if ($('report-notes') !== document.activeElement) $('report-notes').value = inputs.notes;
     for (const el of document.querySelectorAll('[data-forecast-feedback]')) {
       const f = m.forecasts[el.dataset.forecastFeedback];
+      el.dataset.valid = String(f.valid && m.currentValid);
       el.innerHTML = `<span>目前 PE</span><strong>${fmt(f.pe)}<small>${Number.isFinite(f.pe) ? ' 倍' : ''}</small></strong><span class="forecast-reason">${f.reason || (!m.currentValid ? '輸入正值股價後換算' : `${f.year} 年 EPS 假設`)}</span>`;
     }
     $('scenario-status').textContent = m.errors.length ? m.errors.join(' ') : `預期 ${fmt(inputs.scenario.center, 1)} 倍 · ${inputs.scenario.levels.map(p => fmt(p, Number.isInteger(p) ? 0 : 1)).join(' / ')} 倍`;

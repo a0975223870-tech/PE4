@@ -1,6 +1,6 @@
 import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js';
 import { exportWorkbook } from './excel.js';
-import { createCalculator } from './calculator.js';
+import { createCalculator } from './calculator.js?v=20261126';
 import { reportMarkup } from './report.js';
 import * as storage from './storage.js';
 const $ = id => document.getElementById(id);
@@ -12,14 +12,39 @@ let active = null, analysis = null, token = '', catalogPromise = null, library =
 let searchController;
 const calculator = createCalculator({ getHistoryPE: () => analysis?.summary, onChange: (inputs, immediate = false) => {
   clearTimeout(inputTimer);
-  if (!active) return;
+  $('valuation-save-status').textContent = '';
+  $('valuation-save-status').removeAttribute('data-state');
+  if (!active) {
+    if (immediate) { $('valuation-save-status').textContent = '請先查詢或開啟個股，再儲存試算假設。'; $('valuation-save-status').dataset.state = 'error'; toast('請先查詢或開啟個股，再儲存試算假設。'); }
+    return;
+  }
   active.inputs = inputs;
   if (document.body.dataset.view === 'report') renderFullReport();
   const snapshot = active;
-  if (immediate) persist(snapshot);
+  if (immediate) {
+    const button = $('save-assumptions');
+    button.disabled = true; button.setAttribute('aria-busy', 'true');
+    $('valuation-save-status').textContent = '儲存中…';
+    $('valuation-save-status').dataset.state = 'saving';
+    persist(snapshot).then(success => {
+      if (active === snapshot) {
+        $('valuation-save-status').textContent = success ? '已儲存至這台裝置。' : '未能儲存，請下載個股檔案備份。';
+        $('valuation-save-status').dataset.state = success ? 'saved' : 'error';
+        if (success) toast('試算假設已儲存');
+      }
+    }).finally(() => { button.disabled = false; button.removeAttribute('aria-busy'); });
+  }
   else inputTimer = setTimeout(() => { if (active === snapshot) persist(snapshot); }, 500);
 } });
 const lastFullYear = taipeiYear() - 1;
+const phoneLayout = matchMedia('(max-width: 700px)');
+function positionStatistics() {
+  const statistics = document.querySelector('.statistics-panel'), forecast = document.querySelector('.forecast-panel');
+  if (phoneLayout.matches) forecast.before(statistics);
+  else forecast.after(statistics);
+}
+phoneLayout.addEventListener('change', positionStatistics);
+positionStatistics();
 for (let year = lastFullYear; year >= Math.max(2004, lastFullYear - 15); year--) $('end-year').add(new Option(`${year - 1911} 年`, year));
 $('method-text').textContent = METHODS;
 function toast(message) { $('toast').textContent = message; $('toast').hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => { $('toast').hidden = true; }, 5000); }
@@ -55,15 +80,50 @@ async function catalog() {
     if (!list.length) throw new Error('股票名單暫時為空，請稍後重試。'); return list;
   }).catch(e => { catalogPromise = null; throw e; }); return catalogPromise;
 }
-$('stock-query').addEventListener('input', async e => {
-  if (e.isComposing || !e.target.value.trim()) return;
-  const query = normalize(e.target.value);
-  try { const list = await catalog(); if (normalize($('stock-query').value) !== query) return;
-    $('stock-suggestions').innerHTML = list.filter(x => x.stock_id.includes(query) || normalize(x.stock_name).includes(query)).slice(0, 12).map(x => `<option value="${escape(x.stock_id)}">${escape(x.stock_name)}</option>`).join('');
-  } catch { /* Search submit exposes the full error and retry action. */ }
+let suggestionRequest = 0, suggestionIndex = -1, suggestionItems = [], composingQuery = false;
+function closeSuggestions() {
+  ++suggestionRequest; suggestionIndex = -1; suggestionItems = [];
+  $('stock-suggestions').hidden = true; $('stock-suggestions').replaceChildren();
+  $('stock-query').setAttribute('aria-expanded', 'false'); $('stock-query').removeAttribute('aria-activedescendant');
+}
+async function suggestStocks(event) {
+  closeSuggestions();
+  const query = normalize($('stock-query').value), request = suggestionRequest;
+  if (event?.isComposing || composingQuery || query.length < 2) return;
+  try {
+    const list = await catalog();
+    if (request !== suggestionRequest || normalize($('stock-query').value) !== query || document.activeElement !== $('stock-query') || composingQuery) return;
+    suggestionItems = list.filter(x => x.stock_id.includes(query) || normalize(x.stock_name).includes(query)).sort((a, b) => Number(b.stock_id.startsWith(query)) - Number(a.stock_id.startsWith(query)) || a.stock_id.localeCompare(b.stock_id)).slice(0, 8);
+    if (!suggestionItems.length) return;
+    $('stock-suggestions').innerHTML = suggestionItems.map((x, i) => `<button type="button" role="option" aria-selected="false" tabindex="-1" id="stock-option-${i}" data-stock-option="${i}"><strong>${escape(x.stock_id)}</strong><span>${escape(x.stock_name)}</span></button>`).join('');
+    $('stock-suggestions').hidden = false; $('stock-query').setAttribute('aria-expanded', 'true');
+  } catch { /* Submit exposes connection errors and lets the user retry. */ }
+}
+function chooseSuggestion(index) {
+  const item = suggestionItems[index]; if (!item) return;
+  $('stock-query').value = item.stock_id; closeSuggestions(); $('stock-query').focus();
+}
+$('stock-query').addEventListener('input', suggestStocks);
+$('stock-query').addEventListener('compositionstart', () => { composingQuery = true; closeSuggestions(); });
+$('stock-query').addEventListener('compositionend', () => { composingQuery = false; suggestStocks(); });
+$('stock-query').addEventListener('blur', closeSuggestions);
+$('stock-query').addEventListener('keydown', event => {
+  if (event.isComposing || composingQuery) return;
+  if (event.key === 'Escape' || event.key === 'Tab') { closeSuggestions(); return; }
+  if ($('stock-suggestions').hidden) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    suggestionIndex = suggestionIndex < 0 ? (event.key === 'ArrowDown' ? 0 : suggestionItems.length - 1) : (suggestionIndex + (event.key === 'ArrowDown' ? 1 : -1) + suggestionItems.length) % suggestionItems.length;
+    [...$('stock-suggestions').children].forEach((el, i) => el.setAttribute('aria-selected', String(i === suggestionIndex)));
+    const option = $('stock-suggestions').children[suggestionIndex]; $('stock-query').setAttribute('aria-activedescendant', option.id); option.scrollIntoView({ block: 'nearest' });
+  } else if (event.key === 'Enter' && suggestionIndex >= 0) { event.preventDefault(); chooseSuggestion(suggestionIndex); }
 });
+$('stock-suggestions').addEventListener('mousedown', event => { if (event.target.closest('[data-stock-option]')) event.preventDefault(); });
+$('stock-suggestions').addEventListener('click', event => { const option = event.target.closest('[data-stock-option]'); if (option) chooseSuggestion(Number(option.dataset.stockOption)); });
+document.addEventListener('pointerdown', event => { if (!event.target.closest('.search-field')) closeSuggestions(); });
 async function search(event) {
   event?.preventDefault();
+  closeSuggestions();
   const query = $('stock-query').value.trim();
   if (!query) { error('請輸入股票代號或名稱。'); $('stock-query').focus(); return; }
   const id = ++requestId; searchController?.abort(); searchController = new AbortController(); const signal = searchController.signal;
@@ -95,10 +155,11 @@ async function search(event) {
   finally { if (id === requestId) { $('search-button').disabled = false; $('search-button').textContent = '查詢個股'; $('search-card')?.removeAttribute('aria-busy'); } }
 }
 $('search-form').addEventListener('submit', search);
-$('clear-query').onclick = () => { $('stock-query').value = ''; $('stock-suggestions').replaceChildren(); $('stock-query').focus(); };
+$('clear-query').onclick = () => { $('stock-query').value = ''; closeSuggestions(); $('stock-query').focus(); };
 $('example-search').onclick = () => { $('stock-query').value = '3037'; search(); };
 function openSnapshot(snapshot, origin = 'saved') {
   active = snapshot; analysis = analyze(snapshot);
+  document.body.classList.add('has-research');
   $('welcome').hidden = true; $('research').hidden = false;
   $('stock-query').value = snapshot.stock.id;
   if (![...$('end-year').options].some(o => Number(o.value) === snapshot.endYear)) $('end-year').add(new Option(`${snapshot.endYear - 1911} 年`, snapshot.endYear));
@@ -120,12 +181,20 @@ function openSnapshot(snapshot, origin = 'saved') {
   $('period-label').textContent = `民國 ${snapshot.endYear - 4 - 1911}–${snapshot.endYear - 1911} 年 / ${snapshot.endYear - 4}–${snapshot.endYear}`;
   $('statistics-body').innerHTML = rows.map(r => `<tr><td><span class="year-label">${r.roc}</span><small>${r.year}</small></td><td>${format(r.eps)}${!r.completeEPS ? '<span class="quality-note">不足全年</span>' : ''}</td><td>${format(r.hi)}</td><td class="low-cell">${format(r.lo)}</td><td>${format(r.peH, 1)}</td><td>${format(r.peL, 1)}</td><td><span class="quality-label ${r.notes.length || r.excluded ? 'warn' : ''}">${r.notes.length ? '須留意' : r.excluded ? `排除 ${r.excluded} 筆` : '可供參考'}</span>${r.notes.length ? `<span class="quality-note">${escape(r.notes.join('；'))}</span>` : ''}</td></tr>`).join('');
   $('statistics-foot').innerHTML = `<tr><td>有效年度均值</td><td>${format(s.avgEps)}</td><td>${format(s.avgHi)}</td><td>${format(s.avgLo)}</td><td>${format(s.avgH, 1)}</td><td>${format(s.avgL, 1)}</td><td>${s.peYears} 年納入 PE</td></tr><tr><td>最大 / 最小</td><td>${format(s.maxEps)}</td><td>${format(s.maxP)}</td><td>${format(s.minP)}</td><td>${format(s.maxPE, 1)}</td><td>${format(s.minPE, 1)}</td><td>依有效資料計算</td></tr>`;
+  renderMobileStatistics();
   $('average-note').textContent = `EPS 平均採 ${s.epsYears} 個全年年度；價格平均採 ${s.priceYears} 個涵蓋 12 個月的年度；PE 平均採 ${s.peYears} 個有效年度。`;
   $('current-price-note').textContent = latest ? `帶入 ${latest.date} 有效收盤價，可自行調整。` : '請自行輸入目前股價。';
   calculator.setInputs(snapshot.inputs);
   $('export-pdf').disabled = false;
   renderPriceChart(); renderSummary(); renderFullReport();
   try { localStorage.setItem('pe-lab-last', storage.keyFor(snapshot)); } catch { /* IndexedDB status is reported separately. */ }
+}
+function renderMobileStatistics() {
+  const { rows, summary: s } = analysis;
+  $('mobile-statistics-summary').innerHTML = `<div><span>全年 EPS 合計平均</span><strong>${format(s.avgEps)}<small> 元</small></strong><small>有效 ${s.epsYears} / 5 年</small></div><div><span>PE 低／高均值</span><strong>${format(s.avgL, 1)} <i>/</i> ${format(s.avgH, 1)}</strong><small>採 ${s.peYears} 個有效年度 · 倍</small></div>`;
+  $('statistics-cards').innerHTML = [...rows].reverse().map(r => `<article class="year-stat-card" data-stat-year="${r.year}" aria-label="民國 ${r.roc} 年統計"><header><div class="year-stat-year"><h4>${r.roc}<span> 年</span></h4><small>${r.year}</small></div><div class="year-stat-eps"><span>稅後 EPS 合計</span><strong>${format(r.eps)}<small> 元</small></strong>${!r.completeEPS ? '<small class="year-stat-warning">不足全年</small>' : ''}</div></header><dl class="year-stat-values"><div><dt>最低價</dt><dd class="low-cell">${format(r.lo)}<small> 元</small></dd></div><div><dt>最高價</dt><dd>${format(r.hi)}<small> 元</small></dd></div><div><dt>PE 低</dt><dd>${format(r.peL, 1)}<small> 倍</small></dd></div><div><dt>PE 高</dt><dd>${format(r.peH, 1)}<small> 倍</small></dd></div></dl><footer><span class="quality-label ${r.notes.length || r.excluded ? 'warn' : ''}">${r.notes.length ? '須留意' : r.excluded ? `排除 ${r.excluded} 筆異常行情` : '可供參考'}</span><span>有效行情 ${r.days} 筆</span></footer>${r.notes.length ? `<p class="year-stat-warning">${escape(r.notes.join('；'))}</p>` : ''}</article>`).join('');
+  const item = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  $('statistics-extra-values').innerHTML = `<dl>${item('年度最低價均值', `${format(s.avgLo)} 元`)}${item('年度最高價均值', `${format(s.avgHi)} 元`)}${item('全年 EPS 最大值', `${format(s.maxEps)} 元`)}${item('五年有效行情最低價', `${format(s.minP)} 元`)}${item('五年有效行情最高價', `${format(s.maxP)} 元`)}${item('歷史 PE 最低／最高', `${format(s.minPE, 1)} / ${format(s.maxPE, 1)} 倍`)}</dl>`;
 }
 function renderPriceChart() {
   const rows = analysis.rows;
@@ -143,7 +212,7 @@ async function persist(snapshot) {
   const copy = structuredClone(snapshot), key = storage.keyFor(copy);
   const task = saveQueue.catch(() => {}).then(async () => { await storage.save(copy); if (active && storage.keyFor(active) === key) $('save-status').textContent = `已儲存於此瀏覽器 · 資料擷取 ${dateFormat(copy.fetchedAt)} · 下載個股檔案可另行備份。`; await refreshLibrary(); });
   saveQueue = task;
-  try { await task; } catch (e) { $('save-status').textContent = e.message; toast(e.message); }
+  try { await task; return true; } catch (e) { $('save-status').textContent = e.message; toast(e.message); return false; }
 }
 function syncInputs() { if (active) active.inputs = calculator.getInputs(); }
 function renderFullReport() { if (!active || !analysis) return; syncInputs(); $('report-document').innerHTML = reportMarkup(active, analysis); }
