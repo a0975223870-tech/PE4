@@ -1,18 +1,27 @@
-import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261127-research';
-import { analyzeResearch, smileValuation } from './research.js?v=20261127-research';
-import { researchSheets } from './excel-research.js?v=20261127-research';
-import { chartFiles, chartTypes } from './excel-chart.js?v=20261127-research';
+import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261127-brief';
+import { analyzeResearch, smileValuation } from './research.js?v=20261127-brief';
+import { researchSheets } from './excel-research.js?v=20261127-brief';
+import { chartFiles, chartTypes } from './excel-chart.js?v=20261127-brief';
 const encoder = new TextEncoder();
 const xml = value => String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const col = index => { let n = index + 1, out = ''; while (n) { n--; out = String.fromCharCode(65 + n % 26) + out; n = Math.floor(n / 26); } return out; };
 const formula = (f, value, style = 2, keepBlank = false) => ({ formula: f, value, style, keepBlank });
+function narrativeText(value) {
+  const pattern = /(^|[^0-9A-Za-z_])(-\d[\d,]*(?:\.\d+)?%?)/g;
+  const run = (text, red = false) => `<r><rPr><rFont val="標楷體"/><sz val="14"/><color rgb="${red ? 'FFFF0000' : 'FF000000'}"/></rPr><t xml:space="preserve">${xml(text)}</t></r>`;
+  let out = '', last = 0;
+  for (const match of value.matchAll(pattern)) { const start = match.index + match[1].length; out += run(value.slice(last, start)) + run(match[2], true); last = start + match[2].length; }
+  return last ? out + run(value.slice(last)) : null;
+}
 function cell(value, ref, defaultStyle = 0) {
   const obj = value && typeof value === 'object' ? value : { value };
   const v = obj.value, style = obj.style ?? defaultStyle;
   if (obj.formula && Number.isFinite(v)) return `<c r="${ref}" s="${style}"><f>${xml(obj.formula)}</f><v>${v}</v></c>`;
+  if (obj.formula && typeof v === 'string') return `<c r="${ref}" s="${style}" t="str"><f>${xml(obj.formula)}</f><v>${xml(v)}</v></c>`;
   if (obj.formula && obj.keepBlank) return `<c r="${ref}" s="${style}" t="str"><f>${xml(obj.formula)}</f><v></v></c>`;
   if (v === null || v === undefined) return `<c r="${ref}" s="${style}"/>`;
   if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}" s="${style || 2}"><v>${v}</v></c>`;
+  if (style === 22 && typeof v === 'string') { const rich = narrativeText(v); if (rich) return `<c r="${ref}" s="${style}" t="inlineStr"><is>${rich}</is></c>`; }
   return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`;
 }
 function worksheet(sheet) {
@@ -25,12 +34,12 @@ function worksheet(sheet) {
 // Keep the original five styles stable for the source and audit worksheets.
 const gridStyle = (numFmtId = 0, fontId = 3, fillId = 0, borderId = 1, align = 'center', wrap = false) => `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="${align}" vertical="center"${wrap ? ' wrapText="1"' : ''}/></xf>`;
 const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="4"><numFmt numFmtId="164" formatCode="#,##0.00;[Red](#,##0.00);0.00"/><numFmt numFmtId="165" formatCode="0.00%;[Red](0.00%);0.00%"/><numFmt numFmtId="166" formatCode="0.0"/><numFmt numFmtId="167" formatCode="0%;[Red](0%);0%"/></numFmts>
-<fonts count="7"><font><sz val="11"/><name val="Microsoft JhengHei"/></font><font><b/><sz val="18"/><color rgb="FF162A2A"/><name val="Microsoft JhengHei"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Microsoft JhengHei"/></font><font><sz val="12"/><name val="新細明體"/></font><font><b/><sz val="24"/><name val="標楷體"/></font><font><b/><sz val="12"/><color rgb="FFFF0000"/><name val="新細明體"/></font><font><sz val="10"/><color rgb="FF666666"/><name val="新細明體"/></font></fonts>
+<numFmts count="4"><numFmt numFmtId="164" formatCode="#,##0.00;[Red]-#,##0.00;0.00"/><numFmt numFmtId="165" formatCode="0.00%;[Red]-0.00%;0.00%"/><numFmt numFmtId="166" formatCode="0.0;[Red]-0.0;0.0"/><numFmt numFmtId="167" formatCode="0%;[Red]-0%;0%"/></numFmts>
+<fonts count="9"><font><sz val="11"/><name val="Microsoft JhengHei"/></font><font><b/><sz val="18"/><color rgb="FF162A2A"/><name val="Microsoft JhengHei"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Microsoft JhengHei"/></font><font><sz val="12"/><name val="新細明體"/></font><font><b/><sz val="24"/><name val="標楷體"/></font><font><b/><sz val="12"/><color rgb="FFFF0000"/><name val="新細明體"/></font><font><sz val="10"/><color rgb="FF666666"/><name val="新細明體"/></font><font><sz val="14"/><name val="標楷體"/></font><font><b/><sz val="14"/><name val="標楷體"/></font></fonts>
 <fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF126B58"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFCC66"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="22"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
-${gridStyle(0, 4, 0, 0)}${gridStyle(0, 3, 3)}${gridStyle()}${gridStyle(164, 3, 0, 1, 'right')}${gridStyle(166)}${gridStyle(164, 5)}${gridStyle(0, 6, 0, 0, 'left', true)}${gridStyle(0, 3, 4)}${gridStyle()}${gridStyle(167)}${gridStyle(164)}${gridStyle(0, 3, 4)}${gridStyle(3)}${gridStyle(165)}${gridStyle(0, 3, 0, 1, 'center', true)}${gridStyle(0, 3, 0, 1, 'left', true)}${gridStyle(0, 3, 3, 1, 'center', true)}
+<cellXfs count="24"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+${gridStyle(0, 4, 0, 0)}${gridStyle(0, 3, 3)}${gridStyle()}${gridStyle(164, 3, 0, 1, 'right')}${gridStyle(166)}${gridStyle(164, 5)}${gridStyle(0, 6, 0, 0, 'left', true)}${gridStyle(0, 3, 4)}${gridStyle()}${gridStyle(167)}${gridStyle(164)}${gridStyle(0, 3, 4)}${gridStyle(3)}${gridStyle(165)}${gridStyle(0, 3, 0, 1, 'center', true)}${gridStyle(0, 3, 0, 1, 'left', true)}${gridStyle(0, 3, 3, 1, 'center', true)}${gridStyle(0, 7, 0, 0, 'center', true)}${gridStyle(0, 8, 0, 0, 'center', true)}
 </cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 const crcTable = Array.from({ length: 256 }, (_, i) => { let n = i; for (let j = 0; j < 8; j++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 function crc32(bytes) { let crc = 0xFFFFFFFF; for (const b of bytes) crc = crcTable[(crc ^ b) & 255] ^ (crc >>> 8); return (crc ^ 0xFFFFFFFF) >>> 0; }
@@ -67,7 +76,9 @@ function statisticsSheet(title, stamp, result, v) {
     put(row, left, styled(text, style));
   };
   put(1, 1, styled(title, 5));
-  rectangle(2, 1, 6, 9);
+  put(1, 9, styled('目前股價（元）'));
+  put(1, 10, linked('$A$12', v.current));
+  rectangle(2, 1, 6, 10);
   ['年度', ...result.rows.map(r => r.roc), '均值(5年)', 'Max/Min'].forEach((value, i) => put(2, i + 1, styled(value, 6)));
   const metrics = [
     ['稅後EPS', 'eps', 'avgEps', 'maxEps', 'AVERAGE', 'MAX', r => r.completeEPS, r => r.completeEPS],
@@ -97,6 +108,8 @@ function statisticsSheet(title, stamp, result, v) {
     const row = 2 + i * 2;
     put(row, 9, styled(`${f.year ?? '未填年度'}年預估EPS`, 6));
     put(row + 1, 9, styled(f.eps, 15));
+    put(row, 10, styled(`${f.year ?? '未填年度'}年預估EPS對應目前股價PE`, 21));
+    put(row + 1, 10, yearValid(f, v.forecasts) ? formula(`IF(AND(ISNUMBER($A$12),$A$12>0,ISNUMBER(I${row + 1}),I${row + 1}>0),$A$12/I${row + 1},"")`, f.pe, 15, true) : styled(null, 15));
   });
   const thirdTitle = Math.max(24, 13 + v.rows.length + 3);
   const dataRows = [13, 13, thirdTitle + 3];
@@ -147,7 +160,7 @@ function statisticsSheet(title, stamp, result, v) {
   notes.forEach((note, i) => { merge(footer + i, 1, 9, note, 11); rowHeights[footer + i] = note.length > 95 ? 48 : note.length > 50 ? 32 : 22; });
   // Fill sparse rows/cells so blank areas retain their intended coordinates.
   const denseRows = Array.from({ length: rows.length }, (_, i) => Array.from({ length: Math.max(rows[i]?.length ?? 0, 1) }, (_, j) => rows[i]?.[j] ?? null));
-  return { name: '五年統計', rows: denseRows, widths: [13, 10, 11, 11, 10.5, 13, 11, 11, 20], plain: true, freeze: 0, defaultRowHeight: 22, rowHeights, merges, printArea: `A1:I${rows.length}` };
+  return { name: '五年統計', rows: denseRows, widths: [13, 10, 11, 11, 10.5, 13, 11, 11, 20, 36], plain: true, freeze: 0, defaultRowHeight: 22, rowHeights, merges, printArea: `A1:J${rows.length}` };
 }
 
 export function workbookSheets(snapshot, result, context = {}) {
@@ -176,7 +189,7 @@ export function workbookSheets(snapshot, result, context = {}) {
   research.checks.forEach(c => audit.push([`${c.dataset} / ${c.key === 'benchmark' ? '0050' : snapshot.stock.id}`, c.state, c.count, c.latestDate, c.note]));
   research.audit.forEach(a => audit.push([a.source, a.date, a.raw?.stock_id || snapshot.stock.id, a.reason, JSON.stringify(a.raw || {})]));
   audit.push(['短線價格基準', '未還原價格；除權息與股數變動可能影響均線與價差，非含息總報酬。'], ['分析方式', '基本面依資料與固定規則自動摘要，非生成式 AI；不預測未來 EPS。']);
-  return [stats, { name: '評價試算', rows: estimates, widths: [24, 25, 22, 25, 22, 25, 22], freeze: 10, headerRow: 10 }, { name: '原始行情', rows: priceRows, widths: [18, 16, 18, 18, 18, 18, 22, 48], filter: true }, { name: '原始EPS', rows: eps, widths: [18, 16, 16, 22, 32], filter: true }, { name: '資料檢核', rows: audit, widths: [100, 22, 18, 80, 80] }, ...researchSheets(snapshot, result, model, research, { formula, styled, linked, priceFormula, yearValid })];
+  return [stats, { name: '評價試算', rows: estimates, widths: [24, 25, 22, 25, 22, 25, 22], freeze: 10, headerRow: 10 }, { name: '原始行情', rows: priceRows, widths: [18, 16, 18, 18, 18, 18, 22, 48], filter: true }, { name: '原始EPS', rows: eps, widths: [18, 16, 16, 22, 32], filter: true }, { name: '資料檢核', rows: audit, widths: [100, 22, 18, 80, 80] }, ...researchSheets(snapshot, result, model, research, { formula, styled, linked, priceFormula, yearValid }, context.settings || {})];
 }
 export function exportWorkbook(snapshot, result, context = {}) {
   const sheets = workbookSheets(snapshot, result, context);

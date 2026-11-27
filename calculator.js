@@ -1,5 +1,5 @@
-import { generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261127-research';
-import { smileValuation } from './research.js?v=20261127-research';
+import { generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261127-brief';
+import { smileBands, smileValuation } from './research.js?v=20261127-brief';
 const $ = id => document.getElementById(id);
 const fmt = (n, d = 2) => Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
 const pct = n => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${fmt(n * 100, 1)}%` : '—';
@@ -52,14 +52,8 @@ export function createCalculator({ onChange, getHistoryPE }) {
     const index = Number($('smile-year').value), f = m.forecasts[index];
     const smile = smileValuation(inputs, getHistoryPE?.(), { source: $('export-pe-source').value, steps: number($('smile-steps').value) });
     if (!smile.validScenario) { $('smile-chart').innerHTML = `<p class="empty-table">${smile.errors.join(' ')}</p>`; return; }
-    const values = [smile.low, smile.center, smile.high], labels = ['低 PE', '預期 PE', '高 PE'];
-    const spread = smile.high - smile.low;
-    const points = smile.rows.flatMap(r => {
-      const ratio = spread > 0 ? (r.pe - smile.low) / spread : 0;
-      const offset = Math.sqrt(Math.max(0, ratio)) * 260, y = 190 - 150 * ratio;
-      return `<circle cx="${320 - offset}" cy="${y}" r="4" fill="#2c7657"/><circle cx="${320 + offset}" cy="${y}" r="4" fill="#2c7657"/>`;
-    }).join('');
-    $('smile-chart').innerHTML = `<svg viewBox="0 0 640 220" role="img" aria-label="PE微笑曲線估值示意，低PE ${fmt(smile.low)}、預期PE ${fmt(smile.center)}、高PE ${fmt(smile.high)}倍"><path d="${spread > 0 ? 'M60 40Q320 340 580 40' : 'M60 190H580'}" stroke="#85aa80" stroke-width="3" fill="none"/>${points}</svg><div class="smile-representatives">${values.map((pe, i) => `<div>${labels[i]}<strong>${fmt(pe)} 倍</strong><span>${f?.valid ? `${f.year}年 ${fmt(pe * f.eps)} 元` : '輸入有效EPS後顯示價格'}</span></div>`).join('')}</div><p class="smile-chart-caption">${smile.source === 'history' ? '預期PE＝（五年高PE均值＋五年低PE均值）÷2；低／高PE取五年最低／最高。' : '採用原自訂PE情境。'}共${smile.rows.length}檔。曲線為估值示意，非時間或股價走勢。</p>`;
+    const tolerance = number($('smile-tolerance').value);
+    $('smile-chart').innerHTML = `<div class="smile-range-header">PE區間</div><div class="smile-diagram"><svg viewBox="0 0 640 350" preserveAspectRatio="none" role="img" aria-label="橘色U形估值示意，依高PE、預期、低PE與容忍價分層"><path d="M150 15Q320 615 490 15" stroke="#fb702b" stroke-width="3" fill="none"/></svg>${smileBands(smile).map(b => `<div class="smile-band"><span class="smile-band-label">${b.label}</span><span class="smile-band-price"><strong>PE=${fmt(b.pe)}</strong><span class="smile-price-caption">${f?.valid ? `價格=${fmt(b.pe * f.eps)}元` : '價格待有效EPS'}</span></span><span class="smile-band-range">${fmt(b.from)}–${fmt(b.to)}</span></div>`).join('')}<div class="smile-band smile-tolerance"><span class="smile-band-label">準備<br>（容忍價）</span><span class="smile-band-price">${tolerance > 0 ? `${fmt(tolerance)} 元` : '未設定'}</span><span></span></div></div><p class="smile-chart-caption">${f?.year ? `${f.year}年EPS假設；` : ''}${smile.source === 'history' ? '預期PE＝五年高低PE均值之均值；低／高PE取五年最低／最高。' : '採用原自訂PE情境。'}共${smile.rows.length}檔。PE區間取代表值相鄰檔位；曲線為估值分層示意，非等比例價格或走勢。</p>`;
   }
   function changed(event) {
     const el = event.target;

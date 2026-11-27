@@ -1,7 +1,7 @@
-import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261127-research';
-import { exportWorkbook } from './excel.js?v=20261127-research';
-import { createCalculator } from './calculator.js?v=20261127-research';
-import { createResearchControls } from './research-ui.js?v=20261127-research';
+import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261127-brief';
+import { exportWorkbook } from './excel.js?v=20261127-brief';
+import { createCalculator } from './calculator.js?v=20261127-brief';
+import { createResearchControls } from './research-ui.js?v=20261127-brief';
 import { reportMarkup } from './report.js';
 import * as storage from './storage.js';
 const $ = id => document.getElementById(id);
@@ -240,7 +240,7 @@ $('export-excel').onclick = async () => {
   try {
     const context = await researchControls.prepare(snapshot, result);
     download(exportWorkbook(snapshot, result, context), name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    toast('Excel已產生：含短線分析、籌碼、基本面自動摘要與微笑曲線。');
+    toast('Excel已產生：含四面向研究摘要、年度EPS對應PE與分層微笑曲線。');
   } catch (e) { toast(`Excel產生失敗：${e.message}`); }
   finally { button.innerHTML = buttonHTML; button.disabled = false; button.removeAttribute('aria-busy'); }
 };
