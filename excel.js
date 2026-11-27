@@ -1,4 +1,7 @@
-import { API, METHODS, multiValuation, reportText } from './analysis.js';
+import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261127-research';
+import { analyzeResearch, smileValuation } from './research.js?v=20261127-research';
+import { researchSheets } from './excel-research.js?v=20261127-research';
+import { chartFiles, chartTypes } from './excel-chart.js?v=20261127-research';
 const encoder = new TextEncoder();
 const xml = value => String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const col = index => { let n = index + 1, out = ''; while (n) { n--; out = String.fromCharCode(65 + n % 26) + out; n = Math.floor(n / 26); } return out; };
@@ -17,7 +20,7 @@ function worksheet(sheet) {
   const freeze = sheet.freeze ?? 4;
   const pane = freeze ? `<pane ySplit="${freeze}" topLeftCell="A${freeze + 1}" activePane="bottomLeft" state="frozen"/>` : '';
   const height = i => sheet.rowHeights?.[i + 1] ?? (i === 0 ? 32 : null);
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${sheet.printArea ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : ''}<dimension ref="A1:${end}"/><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${sheet.defaultRowHeight ?? 22}"/><cols>${sheet.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheet.rows.map((row, i) => `<row r="${i + 1}"${height(i) !== null ? ` ht="${height(i)}" customHeight="1"` : ''}>${row.map((v, j) => cell(v, `${col(j)}${i + 1}`, sheet.plain ? 0 : i === 0 ? 1 : i === (sheet.headerRow ?? 4) - 1 ? 3 : 0)).join('')}</row>`).join('')}</sheetData>${sheet.filter ? `<autoFilter ref="A${sheet.headerRow ?? 4}:${end}"/>` : ''}${sheet.merges?.length ? `<mergeCells count="${sheet.merges.length}">${sheet.merges.map(ref => `<mergeCell ref="${ref}"/>`).join('')}</mergeCells>` : ''}<pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>${sheet.printArea ? '<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>' : ''}</worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${sheet.printArea ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : ''}<dimension ref="A1:${end}"/><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${sheet.defaultRowHeight ?? 22}"/><cols>${sheet.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheet.rows.map((row, i) => `<row r="${i + 1}"${height(i) !== null ? ` ht="${height(i)}" customHeight="1"` : ''}>${row.map((v, j) => cell(v, `${col(j)}${i + 1}`, sheet.plain ? 0 : i === 0 ? 1 : i === (sheet.headerRow ?? 4) - 1 ? 3 : 0)).join('')}</row>`).join('')}</sheetData>${sheet.filter ? `<autoFilter ref="A${sheet.headerRow ?? 4}:${end}"/>` : ''}${sheet.merges?.length ? `<mergeCells count="${sheet.merges.length}">${sheet.merges.map(ref => `<mergeCell ref="${ref}"/>`).join('')}</mergeCells>` : ''}<pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>${sheet.printArea ? '<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>' : ''}${sheet.chart ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
 }
 // Keep the original five styles stable for the source and audit worksheets.
 const gridStyle = (numFmtId = 0, fontId = 3, fillId = 0, borderId = 1, align = 'center', wrap = false) => `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="${align}" vertical="center"${wrap ? ' wrapText="1"' : ''}/></xf>`;
@@ -26,8 +29,8 @@ const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleShe
 <fonts count="7"><font><sz val="11"/><name val="Microsoft JhengHei"/></font><font><b/><sz val="18"/><color rgb="FF162A2A"/><name val="Microsoft JhengHei"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Microsoft JhengHei"/></font><font><sz val="12"/><name val="新細明體"/></font><font><b/><sz val="24"/><name val="標楷體"/></font><font><b/><sz val="12"/><color rgb="FFFF0000"/><name val="新細明體"/></font><font><sz val="10"/><color rgb="FF666666"/><name val="新細明體"/></font></fonts>
 <fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF126B58"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFCC66"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="18"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
-${gridStyle(0, 4, 0, 0)}${gridStyle(0, 3, 3)}${gridStyle()}${gridStyle(164, 3, 0, 1, 'right')}${gridStyle(166)}${gridStyle(164, 5)}${gridStyle(0, 6, 0, 0, 'left', true)}${gridStyle(0, 3, 4)}${gridStyle()}${gridStyle(167)}${gridStyle(164)}${gridStyle(0, 3, 4)}${gridStyle(3)}
+<cellXfs count="22"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+${gridStyle(0, 4, 0, 0)}${gridStyle(0, 3, 3)}${gridStyle()}${gridStyle(164, 3, 0, 1, 'right')}${gridStyle(166)}${gridStyle(164, 5)}${gridStyle(0, 6, 0, 0, 'left', true)}${gridStyle(0, 3, 4)}${gridStyle()}${gridStyle(167)}${gridStyle(164)}${gridStyle(0, 3, 4)}${gridStyle(3)}${gridStyle(165)}${gridStyle(0, 3, 0, 1, 'center', true)}${gridStyle(0, 3, 0, 1, 'left', true)}${gridStyle(0, 3, 3, 1, 'center', true)}
 </cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 const crcTable = Array.from({ length: 256 }, (_, i) => { let n = i; for (let j = 0; j < 8; j++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 function crc32(bytes) { let crc = 0xFFFFFFFF; for (const b of bytes) crc = crcTable[(crc ^ b) & 255] ^ (crc >>> 8); return (crc ^ 0xFFFFFFFF) >>> 0; }
@@ -86,30 +89,34 @@ function statisticsSheet(title, stamp, result, v) {
       put(row, column, refs.length ? formula(`IF(COUNT(${refs.join(',')})>0,${fn}(${refs.join(',')}),"")`, result.summary[summaryKey], style, true) : styled(null, style));
     }
   });
+  merge(8, 1, 6, '大小均值之均值＝（五年高PE均值＋五年低PE均值）÷2', 11);
+  put(8, 7, formula('IF(COUNT(G6,G7)=2,AVERAGE(G6,G7),"")', v.middle, 10, true));
+  merge(8, 8, 9, '歷史微笑曲線預期PE', 11);
   const epsRefs = ['$I$3', '$I$5', '$I$7'];
   v.forecasts.forEach((f, i) => {
     const row = 2 + i * 2;
     put(row, 9, styled(`${f.year ?? '未填年度'}年預估EPS`, 6));
     put(row + 1, 9, styled(f.eps, 15));
   });
-  const thirdTitle = Math.max(24, 12 + v.rows.length + 3);
-  const dataRows = [12, 12, thirdTitle + 2];
-  const centerIndex = v.rows.findIndex(r => r.pe === v.inputs.scenario.center);
+  const thirdTitle = Math.max(24, 13 + v.rows.length + 3);
+  const dataRows = [13, 13, thirdTitle + 3];
+  const centerIndex = v.source === 'history' ? v.steps : v.rows.findIndex(r => r.pe === v.center);
   v.forecasts.forEach((f, j) => {
     const left = j === 1 ? 6 : 1, titleRow = j < 2 ? 10 : thirdTitle, dataRow = dataRows[j];
-    rectangle(titleRow, left, v.rows.length + 2, 4);
+    rectangle(titleRow, left, v.rows.length + 3, 4);
     merge(titleRow, left, left + 3, `操作策略：以${f.year ?? '未填年度'}年預估EPS計算`);
     rowHeights[titleRow] = 24;
     ['目前股價', 'PE', '價格', '報酬'].forEach((label, i) => put(titleRow + 1, left + i, styled(label, 6)));
-    put(dataRow, left, j === 0 ? styled(v.current, 15) : linked('$A$12', v.current));
+    put(dataRow - 1, left, j === 0 ? styled(v.current, 15) : linked('$A$12', v.current));
     v.rows.forEach((r, i) => {
-      const row = dataRow + i, peRef = `${col(left)}${row}`, priceRef = `${col(left + 1)}${row}`, currentRef = `$${col(left - 1)}$${dataRow}`;
+      const row = dataRow + i, peRef = `${col(left)}${row}`, priceRef = `${col(left + 1)}${row}`, currentRef = `$${col(left - 1)}$${dataRow - 1}`;
       const target = r.results[j], usable = yearValid(f, v.forecasts) && v.validScenario;
       const isRepresentative = v.validScenario && r.representative;
-      const label = r.pe === v.inputs.scenario.center ? '預期PE代表' : r.pe < v.inputs.scenario.center ? '低PE代表' : '高PE代表';
-      if (isRepresentative && i > 0) put(row, left, styled(label, 12));
-      const peStyle = isRepresentative && i === 0 ? 16 : 13;
-      put(row, left + 1, j === 0 ? styled(r.pe, peStyle) : linked(`$B$${12 + i}`, r.pe, peStyle));
+      const label = i === 0 ? '低PE' : i === v.rows.length - 1 ? '高PE' : '預期PE';
+      if (isRepresentative) put(row, left, styled(label, 12));
+      const peStyle = v.source === 'history' ? 15 : 13;
+      const historyPE = i <= v.steps ? `$H$7+($G$8-$H$7)*${i}/${v.steps}` : `$G$8+($H$6-$G$8)*${i - v.steps}/${v.steps}`;
+      put(row, left + 1, j > 0 ? linked(`$B$${13 + i}`, r.pe, peStyle) : v.source === 'history' ? formula(`IF(COUNT($H$7,$G$8,$H$6)=3,${historyPE},"")`, r.pe, peStyle, true) : styled(r.pe, peStyle));
       put(row, left + 2, usable ? formula(priceFormula(peRef, epsRefs[j]), target.price, 17, true) : styled(null, 17));
       put(row, left + 3, usable ? formula(returnFormula(priceRef, currentRef), target.change, 14, true) : styled(null, 14));
     });
@@ -129,7 +136,8 @@ function statisticsSheet(title, stamp, result, v) {
     stamp,
     `均值僅採有效年度：EPS ${result.summary.epsYears} 年；全年行情 ${result.summary.priceYears} 年；PE ${result.summary.peYears} 年。缺值留白，未補 0。`,
     '股價／EPS 單位：元；PE：倍。I3／I5／I7 可調整預估 EPS，A12 為共同股價；左上情境表 PE 為各年度共用設定。',
-    '黃色標示使用者設定的低／預期／高 PE 代表值。未來數字為使用者假設；報酬只計價差，不含股利、手續費與稅。',
+    v.source === 'history' ? `本表採歷史微笑曲線：低PE＝近五年最低；預期PE＝高低PE均值之均值；高PE＝近五年最高。上下各 ${v.steps} 檔。` : '本表採原自訂 PE，依倍數由低到高排列。原始試算假設保留於「評價試算」。',
+    '低PE在目前股價下一列，預期PE居中，高PE在最下方。黃色為代表值；未來數字為使用者假設，報酬只計價差。',
     METHODS,
     '12 個月行情僅為涵蓋範圍檢核，不保證每日完整。跨年未還原價格可能受公司行動影響。逐年註記與摘要請見「資料檢核」。',
     ...v.forecasts.filter(f => f.reason).map(f => `${f.year ?? '未填年度'} 年：${f.reason}`),
@@ -142,16 +150,16 @@ function statisticsSheet(title, stamp, result, v) {
   return { name: '五年統計', rows: denseRows, widths: [13, 10, 11, 11, 10.5, 13, 11, 11, 20], plain: true, freeze: 0, defaultRowHeight: 22, rowHeights, merges, printArea: `A1:I${rows.length}` };
 }
 
-export function workbookSheets(snapshot, result) {
+export function workbookSheets(snapshot, result, context = {}) {
   const title = `${snapshot.stock.id} ${snapshot.stock.name}`;
   const stamp = `民國 ${snapshot.endYear - 4 - 1911}–${snapshot.endYear - 1911} 年｜擷取 ${snapshot.fetchedAt}`;
-  const v = multiValuation(snapshot.inputs);
-  const stats = statisticsSheet(title, stamp, result, v);
-  const centerIndex = v.rows.findIndex(r => r.pe === v.inputs.scenario.center);
-  const estimates = [[`${title}｜多年評價試算`], ['年度 EPS 與 PE 都是使用者假設。情境價差不含股利、手續費與稅。'], [], ['目前股價（元）', linked("'五年統計'!$A$12", v.current, 2)], ['預期 PE（倍）', centerIndex >= 0 ? linked(`'五年統計'!$B$${12 + centerIndex}`, v.inputs.scenario.center, 2) : v.inputs.scenario.center], ['每階間距（倍）', v.inputs.scenario.step], ['上下各幾檔', v.inputs.scenario.steps], ['實際 PE 設定', v.inputs.scenario.levels.join(' / ')], [], ['情境 PE（倍）', ...v.forecasts.flatMap(f => [`${f.year || '未填年度'} 年情境價（元）`, `${f.year || '未填年度'} 年價差報酬`])]];
+  const v = multiValuation(snapshot.inputs), model = smileValuation(snapshot.inputs, result.summary, context.settings);
+  const stats = statisticsSheet(title, stamp, result, model);
+  const research = context.research || analyzeResearch(snapshot, result, context.bundle);
+  const estimates = [[`${title}｜原自訂多年評價試算`], ['保留原自訂 PE 假設；五年統計頁使用所選的匯出情境。價差不含股利、手續費與稅。'], [], ['目前股價（元）', linked("'五年統計'!$A$12", v.current, 2)], ['預期 PE（倍）', v.inputs.scenario.center], ['每階間距（倍）', v.inputs.scenario.step], ['上下各幾檔', v.inputs.scenario.steps], ['實際 PE 設定', v.inputs.scenario.levels.join(' / ')], [], ['情境 PE（倍）', ...v.forecasts.flatMap(f => [`${f.year || '未填年度'} 年情境價（元）`, `${f.year || '未填年度'} 年價差報酬`])]];
   v.rows.forEach((r, i) => {
     const row = 11 + i;
-    estimates.push([linked(`'五年統計'!$B$${12 + i}`, r.pe, 2), ...r.results.flatMap((target, j) => {
+    estimates.push([r.pe, ...r.results.flatMap((target, j) => {
       const priceCol = col(1 + j * 2), usable = v.validScenario && yearValid(v.forecasts[j], v.forecasts);
       return [usable ? formula(priceFormula(`A${row}`, `'五年統計'!$I$${3 + j * 2}`), target.price, 2, true) : null, usable ? formula(returnFormula(`${priceCol}${row}`, '$B$4'), target.change, 4, true) : null];
     })]);
@@ -164,16 +172,20 @@ export function workbookSheets(snapshot, result) {
   const audit = [[`${title}｜資料檢核與摘要`], [stamp], ['原始值可在原始行情與個股 JSON 檔案核對。'], ['資料來源', '日期', '股票代號', '排除原因']];
   result.audit.forEach(a => audit.push([a.source, a.date, a.stock_id, a.reason]));
   audit.push([], ['研究摘要'], ...reportText(snapshot, result).split('\n').map(line => [line]), [], ['公司行動驗證', ...Object.entries(snapshot.checks).map(([k, v]) => `${k}: ${v ? '已讀取' : '未完成'}`)]);
-  return [stats, { name: '評價試算', rows: estimates, widths: [24, 25, 22, 25, 22, 25, 22], freeze: 10, headerRow: 10 }, { name: '原始行情', rows: priceRows, widths: [18, 16, 18, 18, 18, 18, 22, 48], filter: true }, { name: '原始EPS', rows: eps, widths: [18, 16, 16, 22, 32], filter: true }, { name: '資料檢核', rows: audit, widths: [100, 22, 18, 80] }];
+  audit.push([], ['補充研究資料檢核', `擷取 ${research.fetchedAt}`], ['資料集', '取得狀態', '筆數', '最新資料日', '註記']);
+  research.checks.forEach(c => audit.push([`${c.dataset} / ${c.key === 'benchmark' ? '0050' : snapshot.stock.id}`, c.state, c.count, c.latestDate, c.note]));
+  research.audit.forEach(a => audit.push([a.source, a.date, a.raw?.stock_id || snapshot.stock.id, a.reason, JSON.stringify(a.raw || {})]));
+  audit.push(['短線價格基準', '未還原價格；除權息與股數變動可能影響均線與價差，非含息總報酬。'], ['分析方式', '基本面依資料與固定規則自動摘要，非生成式 AI；不預測未來 EPS。']);
+  return [stats, { name: '評價試算', rows: estimates, widths: [24, 25, 22, 25, 22, 25, 22], freeze: 10, headerRow: 10 }, { name: '原始行情', rows: priceRows, widths: [18, 16, 18, 18, 18, 18, 22, 48], filter: true }, { name: '原始EPS', rows: eps, widths: [18, 16, 16, 22, 32], filter: true }, { name: '資料檢核', rows: audit, widths: [100, 22, 18, 80, 80] }, ...researchSheets(snapshot, result, model, research, { formula, styled, linked, priceFormula, yearValid })];
 }
-export function exportWorkbook(snapshot, result) {
-  const sheets = workbookSheets(snapshot, result);
+export function exportWorkbook(snapshot, result, context = {}) {
+  const sheets = workbookSheets(snapshot, result, context);
   const files = {
-    '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`,
+    '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>${s.chart ? chartTypes(i + 1) : ''}`).join('')}</Types>`,
     '_rels/.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
     'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${xml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><definedNames>${sheets.flatMap((s, i) => s.printArea ? [`<definedName name="_xlnm.Print_Area" localSheetId="${i}">&apos;${xml(s.name)}&apos;!${s.printArea.replace(/([A-Z]+)(\d+)/g, '$$$1$$$2')}</definedName>`] : []).join('')}</definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`,
     'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
     'xl/styles.xml': styles,
   };
-  sheets.forEach((s, i) => { files[`xl/worksheets/sheet${i + 1}.xml`] = worksheet(s); }); return zip(files);
+  sheets.forEach((s, i) => { files[`xl/worksheets/sheet${i + 1}.xml`] = worksheet(s); if (s.chart) Object.assign(files, chartFiles(i + 1, s.chart, xml)); }); return zip(files);
 }

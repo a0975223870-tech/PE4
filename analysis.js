@@ -17,7 +17,7 @@ export function generatePEs({ center, step, steps }) {
   if (!(center > 0 && center <= 10000) || !(step > 0 && step <= 10000) || !Number.isInteger(steps) || steps < 1 || steps > 5 || center - step * steps <= 0) return null;
   return Array.from({ length: steps * 2 + 1 }, (_, i) => Math.round((center + (i - steps) * step) * 1000000) / 1000000);
 }
-export function normalizeInputs(input = {}, baseYear = taipeiYear() - 1911 + 1) {
+export function normalizeInputs(input = {}, baseYear = taipeiYear() - 1911) {
   const legacy = !Array.isArray(input.forecasts) && number(input.forecast) !== null;
   const forecasts = Array.from({ length: 3 }, (_, i) => {
     const f = input.forecasts?.[i]; const y = f ? number(f.year) : baseYear + i;

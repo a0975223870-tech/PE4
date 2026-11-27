@@ -1,6 +1,7 @@
-import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js';
-import { exportWorkbook } from './excel.js?v=20261127-reference';
-import { createCalculator } from './calculator.js?v=20261126';
+import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261127-research';
+import { exportWorkbook } from './excel.js?v=20261127-research';
+import { createCalculator } from './calculator.js?v=20261127-research';
+import { createResearchControls } from './research-ui.js?v=20261127-research';
 import { reportMarkup } from './report.js';
 import * as storage from './storage.js';
 const $ = id => document.getElementById(id);
@@ -19,6 +20,7 @@ const calculator = createCalculator({ getHistoryPE: () => analysis?.summary, onC
     return;
   }
   active.inputs = inputs;
+  researchControls.render();
   if (document.body.dataset.view === 'report') renderFullReport();
   const snapshot = active;
   if (immediate) {
@@ -36,6 +38,7 @@ const calculator = createCalculator({ getHistoryPE: () => analysis?.summary, onC
   }
   else inputTimer = setTimeout(() => { if (active === snapshot) persist(snapshot); }, 500);
 } });
+const researchControls = createResearchControls({ getSnapshot: () => active, getResult: () => analysis, request: fm, repaint: () => calculator.render() });
 const lastFullYear = taipeiYear() - 1;
 const phoneLayout = matchMedia('(max-width: 700px)');
 function positionStatistics() {
@@ -185,6 +188,7 @@ function openSnapshot(snapshot, origin = 'saved') {
   $('average-note').textContent = `EPS 平均採 ${s.epsYears} 個全年年度；價格平均採 ${s.priceYears} 個涵蓋 12 個月的年度；PE 平均採 ${s.peYears} 個有效年度。`;
   $('current-price-note').textContent = latest ? `帶入 ${latest.date} 有效收盤價，可自行調整。` : '請自行輸入目前股價。';
   calculator.setInputs(snapshot.inputs);
+  researchControls.render();
   $('export-pdf').disabled = false;
   renderPriceChart(); renderSummary(); renderFullReport();
   try { localStorage.setItem('pe-lab-last', storage.keyFor(snapshot)); } catch { /* IndexedDB status is reported separately. */ }
@@ -227,7 +231,19 @@ window.addEventListener('beforeprint', renderFullReport);
 window.addEventListener('afterprint', () => { if (titleBeforePrint) { document.title = titleBeforePrint; titleBeforePrint = null; } });
 function download(data, filename, type) { const blob = new Blob([data], { type }); const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); }
 function filename(ext) { return `${active.stock.id}_${active.stock.name.replace(/[\\/:*?"<>|]/g, '')}_${active.endYear - 4 - 1911}-${active.endYear - 1911}.${ext}`; }
-$('export-excel').onclick = () => { if (!active) return; syncInputs(); try { download(exportWorkbook(active, analysis), filename('xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); toast('已產生 Excel，含五年統計、評價試算、原始資料與檢核紀錄。'); } catch { toast('Excel 產生失敗，請重試或先下載個股檔案備份。'); } };
+$('export-excel').onclick = async () => {
+  if (!active) return;
+  syncInputs(); const snapshot = structuredClone(active), result = analysis, name = filename('xlsx'), button = $('export-excel'), buttonHTML = button.innerHTML;
+  button.disabled = true; button.setAttribute('aria-busy', 'true');
+  button.textContent = '準備分析中…';
+  toast('正在準備Excel與補充分析資料…');
+  try {
+    const context = await researchControls.prepare(snapshot, result);
+    download(exportWorkbook(snapshot, result, context), name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    toast('Excel已產生：含短線分析、籌碼、基本面自動摘要與微笑曲線。');
+  } catch (e) { toast(`Excel產生失敗：${e.message}`); }
+  finally { button.innerHTML = buttonHTML; button.disabled = false; button.removeAttribute('aria-busy'); }
+};
 $('save-file').onclick = () => { if (!active) return; syncInputs(); download(JSON.stringify(validateSnapshot(active), null, 2), filename('json'), 'application/json;charset=utf-8'); toast('已下載個股檔案，可在其他裝置匯入。'); };
 $('download-report').onclick = () => { if (active) download(reportText(active, analysis), filename('txt'), 'text/plain;charset=utf-8'); };
 $('copy-report').onclick = async () => { if (!active) return; try { await navigator.clipboard.writeText(reportText(active, analysis)); toast('已複製完整研究摘要。'); } catch { download(reportText(active, analysis), filename('txt'), 'text/plain;charset=utf-8'); toast('此瀏覽器無法複製，已改為下載摘要。'); } };
