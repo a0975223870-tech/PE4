@@ -1,4 +1,5 @@
-import { analyze, mean, multiValuation, number } from './analysis.js?v=20261127-brief';
+import { analyze, historicalPE, mean, multiValuation, number } from './analysis.js?v=20261130-unified';
+import { formatNumber } from './format.js?v=20261130-unified';
 
 export const RESEARCH_SOURCES = {
   recentPrices: 'TaiwanStockPrice', institutions: 'TaiwanStockInstitutionalInvestorsBuySell',
@@ -8,38 +9,38 @@ export const RESEARCH_SOURCES = {
 };
 export function smileValuation(inputs, summary, settings = {}) {
   const base = multiValuation(inputs), source = settings.source === 'custom' ? 'custom' : 'history';
-  const steps = number(source === 'custom' ? base.inputs.scenario.steps : settings.steps ?? base.inputs.scenario.steps ?? 3);
-  const middle = Number.isFinite(summary?.avgH) && Number.isFinite(summary?.avgL) ? (summary.avgH + summary.avgL) / 2 : null;
-  let low = summary?.minPE ?? null, center = middle, high = summary?.maxPE ?? null, levels = [], errors = [];
+  const history = historicalPE(summary), steps = source === 'custom' ? base.inputs.scenario.steps : 5;
+  const middle = history.middle;
+  let low = null, center = null, high = null, levels = [], errors = [];
   if (source === 'custom') {
     levels = [...base.inputs.scenario.levels].sort((a, b) => (a ?? Infinity) - (b ?? Infinity));
     low = levels[0] ?? null; high = levels.at(-1) ?? null; center = base.inputs.scenario.center;
     errors = [...base.errors];
   } else {
-    if (!Number.isInteger(steps) || steps < 1 || steps > 10) errors.push('微笑曲線上下檔數須為 1–10 的整數。');
-    if (!(summary?.peYears > 0 && low > 0 && center >= low && high >= center)) errors.push('尚無足夠且通過檢核的歷史 PE，無法建立歷史微笑曲線。');
-    if (!errors.length) levels = Array.from({ length: steps * 2 + 1 }, (_, i) => i <= steps ? low + (center - low) * i / steps : center + (high - center) * (i - steps) / steps);
+    if (!history.valid) errors.push('尚無足夠且通過檢核的歷史 PE，無法建立歷史微笑曲線。');
+    if (!errors.length) { levels = history.levels.map(r => r.pe); low = levels[0]; center = levels[5]; high = levels[10]; }
   }
   const validScenario = errors.length === 0;
   const rows = levels.map((pe, i) => ({
-    pe, zone: i === 0 ? '低 PE' : i === levels.length - 1 ? '高 PE' : pe === center ? '預期 PE' : pe < center ? '低 PE 區間' : '高 PE 區間',
+    pe, offset: source === 'history' ? i - 5 : null, rawPE: source === 'history' ? history.levels[i].raw : pe,
+    zone: i === 0 ? '低 PE' : i === levels.length - 1 ? '高 PE' : (source === 'history' ? i === 5 : pe === center) ? '預期 PE' : (source === 'history' ? i < 5 : pe < center) ? '低 PE 區間' : '高 PE 區間',
     representative: i === 0 || i === levels.length - 1 || (source === 'history' ? i === steps : pe === center),
     results: base.forecasts.map(f => { const price = validScenario && f.valid ? pe * f.eps : null; return { year: f.year, price, change: Number.isFinite(price) && base.currentValid ? (price - base.current) / base.current : null }; }),
   }));
-  return { ...base, source, steps, low, high, center, middle, errors, validScenario, rows, representatives: [low, center, high].filter(Number.isFinite), inputs: { ...base.inputs, scenario: { ...base.inputs.scenario, center, levels } } };
+  return { ...base, source, steps, low, high, center, middle, step: source === 'history' ? history.step : base.inputs.scenario.step, rawLow: history.low, rawHigh: history.high, centerIndex: source === 'history' ? 5 : levels.indexOf(center), errors, validScenario, rows, representatives: [low, center, high].filter(Number.isFinite), inputs: { ...base.inputs, scenario: { ...base.inputs.scenario, center, levels } } };
 }
 export function smileBands(model) {
   const rows = model.rows.filter(r => Number.isFinite(r.pe));
   return [model.high, model.center, model.low].map((pe, i) => {
-    const index = i === 0 ? rows.length - 1 : i === 2 ? 0 : rows.findIndex(r => r.pe === pe);
+    const index = i === 0 ? rows.length - 1 : i === 2 ? 0 : model.centerIndex;
     return { label: ['高 PE', '預期', '低 PE'][i], pe, from: rows[Math.max(0, index - 1)]?.pe ?? null, to: rows[Math.min(rows.length - 1, index + 1)]?.pe ?? null };
   });
 }
 const dateOK = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 const ratio = (a, b) => Number.isFinite(a) && Number.isFinite(b) && b > 0 ? a / b : null;
 const growth = (a, b) => { const r = ratio(a, b); return r === null ? null : r - 1; };
-const f = (value, digits = 2) => Number.isFinite(value) ? value.toFixed(digits) : '無可用資料';
-const percent = value => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : '無可用資料';
+const f = (value, digits = 2) => formatNumber(value, digits, '無可用資料');
+const percent = value => Number.isFinite(value) ? `${formatNumber(value * 100, 1)}%` : '無可用資料';
 const nonnegative = value => number(value) !== null && number(value) >= 0;
 
 export function analyzeResearch(snapshot, original, bundle = {}) {

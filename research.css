@@ -8,8 +8,12 @@
 .research-export-status{min-height:24px}
 .research-note-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}
 .research-note-controls label{display:grid;gap:8px;font-size:.9rem;min-width:0}
-.research-note-controls input,.research-note-controls textarea{font:inherit;padding:10px;border:1px solid #d6e0d9;border-radius:7px;min-width:0;width:100%;box-sizing:border-box;background:#fff;color:#243e33}
+.research-note-controls input,.research-note-controls textarea,.research-note-controls select{font:inherit;padding:10px;border:1px solid #d6e0d9;border-radius:7px;min-width:0;width:100%;box-sizing:border-box;background:#fff;color:#243e33}
 .research-full-width{grid-column:1/-1}
+.chip-buy{color:#d63131}
+.chip-sell{color:#008000}
+.smile-year-result{border-bottom:1px solid #dce4df;padding:12px 0 20px}
+.smile-year-result h4{margin:8px 14px;font-size:1rem;color:#244e40}
 .smile-diagram{position:relative;max-width:780px;margin:12px auto;padding:28px 10px 16px;min-height:310px;isolation:isolate}
 .smile-diagram svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 .smile-band{display:grid;grid-template-columns:68px minmax(0,1fr) 98px;align-items:center;min-height:68px;border-bottom:2px solid #27362e;gap:8px;font-size:.95rem}

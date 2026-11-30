@@ -1,9 +1,11 @@
-const fmt = n => Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '未取得';
+import { formatNumber, newestFirst } from './format.js?v=20261130-unified';
+const fmt = (n, digits = 2) => formatNumber(n, digits, '未取得');
 const pct = n => Number.isFinite(n) ? `${n >= 0 ? '+' : ''}${fmt(n * 100)}%` : '未取得';
-const flow = n => !Number.isFinite(n) ? '資料不足' : n > 0 ? `買超 ${fmt(n)} 張` : n < 0 ? `賣超 ${fmt(-n)} 張` : '買賣超 0 張';
+const flow = n => !Number.isFinite(n) ? '資料不足' : n > 0 ? `買超 ${fmt(n, 3)} 張` : n < 0 ? `賣超 ${fmt(-n, 3)} 張` : '買賣超 0 張';
 export function researchSummary(snapshot, result, research, settings = {}) {
   const t = research.technical, c = research.chips, f = research.fundamental;
   const fundamental = [
+    `高低 PE 均值之平均價 ${fmt(result.summary.meanPE)} 倍；五年有效高／低PE均值 ${fmt(result.summary.avgH)}／${fmt(result.summary.avgL)} 倍。`,
     `${f.month || '最近月份'} 月營收 ${Number.isFinite(f.monthlyRevenue) ? fmt(f.monthlyRevenue / 1e8) + ' 億元' : '未取得'}，月增 ${pct(f.revenueMoM)}，年增 ${pct(f.revenueYoY)}。`,
     `${f.quarter || '最近一季'} 單季營收 ${Number.isFinite(f.revenueQuarter) ? fmt(f.revenueQuarter / 1e8) + ' 億元' : '未取得'}，年增 ${pct(f.revenueQuarterYoY)}。`,
     `單季EPS ${fmt(f.eps)} 元；${f.quarter ? Number(f.quarter.slice(0,4)) - 1911 + '年' : '當年'}前 ${f.ytdQuarters || '—'} 季累計EPS ${fmt(f.ytdEPS)} 元，近四季EPS ${fmt(f.ttmEPS)} 元。`,
@@ -27,10 +29,10 @@ export function researchSummary(snapshot, result, research, settings = {}) {
     '採未還原日行情；均線與價差是初步規則判讀，非含息總報酬或未來走勢預測。',
   ];
   const theme = [];
-  if (settings.themeNotes?.trim()) theme.push({ text: `使用者補充${settings.themeDate ? '（' + settings.themeDate + '）' : ''}：${settings.themeNotes.trim()}`, source: settings.themeSource || '未附來源，尚未驗證' });
+  if (settings.themeNotes?.trim()) theme.push({ date: settings.themeDate || '', text: `使用者補充${settings.themeDate ? '（' + settings.themeDate + '）' : ''}：${settings.themeNotes.trim()}`, source: settings.themeSource || '未附來源，尚未驗證' });
   const business = /法說|設備|訂單|產能|擴產|投資|研發|量產|客戶|伺服器|GPU|ASIC|AI|ABF/i;
-  const news = research.news || [], prioritized = [...news.filter(n => business.test(n.title)), ...news.filter(n => !business.test(n.title))];
-  theme.push(...prioritized.slice(0, 4).map(n => ({ text: `${n.date}｜${n.title}`, source: `${n.source || '新聞來源'}：${n.link}` })));
+  const news = newestFirst(research.news || [], 'publishedAt'), prioritized = [...news].sort((a,b) => b.date.localeCompare(a.date) || Number(business.test(b.title)) - Number(business.test(a.title)) || String(b.publishedAt).localeCompare(String(a.publishedAt)));
+  theme.push(...prioritized.slice(0, 4).map(n => ({ date: n.publishedAt || n.date, text: `${n.date}｜${n.title}`, source: `${n.source || '新聞來源'}：${n.link}` })));
   if (!theme.length) theme.push({ text: '目前未取得可核對的題材新聞，未生成題材結論。可在App補充題材與來源。', source: '' });
-  return { fundamental, chips, technical, theme };
+  return { fundamental, chips, technical, theme: newestFirst(theme) };
 }

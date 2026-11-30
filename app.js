@@ -1,12 +1,13 @@
-import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261127-brief';
-import { exportWorkbook } from './excel.js?v=20261127-brief';
-import { createCalculator } from './calculator.js?v=20261127-brief';
-import { createResearchControls } from './research-ui.js?v=20261127-brief';
-import { reportMarkup } from './report.js';
+import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261130-unified';
+import { exportWorkbook } from './excel.js?v=20261130-unified';
+import { createCalculator } from './calculator.js?v=20261130-unified';
+import { createResearchControls } from './research-ui.js?v=20261130-unified';
+import { formatNumber, newestFirst } from './format.js?v=20261130-unified';
+import { reportMarkup } from './report.js?v=20261130-unified';
 import * as storage from './storage.js';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-const format = (n, digits = 2) => Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '—';
+const format = formatNumber;
 const dateFormat = value => new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
 const marketName = m => ({ twse: '上市', tpex: '上櫃', emerging: '興櫃' }[m] || '台灣市場');
 let active = null, analysis = null, token = '', catalogPromise = null, library = [], requestId = 0, saveQueue = Promise.resolve(), inputTimer;
@@ -177,13 +178,13 @@ function openSnapshot(snapshot, origin = 'saved') {
   const { rows, summary: s, audit, latest } = analysis;
   $('metric-close').textContent = format(latest?.close); $('metric-date').textContent = latest ? `${latest.date} 收盤 · 非即時報價` : '查無有效價格';
   $('metric-eps').textContent = format(s.avgEps); $('metric-eps-note').textContent = `原始各期合計 · 有效 ${s.epsYears} / 5 年`;
-  $('metric-pe').textContent = `${format(s.avgL, 1)} / ${format(s.avgH, 1)}`; $('metric-pe-note').textContent = `採用 ${s.peYears} 個全年正 EPS 且通過檢核年度`;
+  $('metric-pe').textContent = `${format(s.avgL, 1)} / ${format(s.avgH, 1)}`; $('metric-pe-note').textContent = `採用 ${s.peYears} 個全年正 EPS 且通過檢核年度`; $('metric-pe-mean').textContent = `高低 PE 均值之平均價：${format(s.meanPE)} 倍`;
   const excluded = audit.filter(a => a.source === '股價').length;
   $('metric-quality').textContent = excluded ? `排除 ${excluded} 筆行情` : '未見異常行情';
   if (snapshot.warnings.length) $('metric-quality').textContent = '部分資料待補';
   $('period-label').textContent = `民國 ${snapshot.endYear - 4 - 1911}–${snapshot.endYear - 1911} 年 / ${snapshot.endYear - 4}–${snapshot.endYear}`;
-  $('statistics-body').innerHTML = rows.map(r => `<tr><td><span class="year-label">${r.roc}</span><small>${r.year}</small></td><td>${format(r.eps)}${!r.completeEPS ? '<span class="quality-note">不足全年</span>' : ''}</td><td>${format(r.hi)}</td><td class="low-cell">${format(r.lo)}</td><td>${format(r.peH, 1)}</td><td>${format(r.peL, 1)}</td><td><span class="quality-label ${r.notes.length || r.excluded ? 'warn' : ''}">${r.notes.length ? '須留意' : r.excluded ? `排除 ${r.excluded} 筆` : '可供參考'}</span>${r.notes.length ? `<span class="quality-note">${escape(r.notes.join('；'))}</span>` : ''}</td></tr>`).join('');
-  $('statistics-foot').innerHTML = `<tr><td>有效年度均值</td><td>${format(s.avgEps)}</td><td>${format(s.avgHi)}</td><td>${format(s.avgLo)}</td><td>${format(s.avgH, 1)}</td><td>${format(s.avgL, 1)}</td><td>${s.peYears} 年納入 PE</td></tr><tr><td>最大 / 最小</td><td>${format(s.maxEps)}</td><td>${format(s.maxP)}</td><td>${format(s.minP)}</td><td>${format(s.maxPE, 1)}</td><td>${format(s.minPE, 1)}</td><td>依有效資料計算</td></tr>`;
+  $('statistics-body').innerHTML = newestFirst(rows, 'year').map(r => `<tr><td><span class="year-label">${r.roc}</span><small>${r.year}</small></td><td>${format(r.eps)}${!r.completeEPS ? '<span class="quality-note">不足全年</span>' : ''}</td><td>${format(r.hi)}</td><td class="low-cell">${format(r.lo)}</td><td>${format(r.peH, 1)}</td><td>${format(r.peL, 1)}</td><td><span class="quality-label ${r.notes.length || r.excluded ? 'warn' : ''}">${r.notes.length ? '須留意' : r.excluded ? `排除 ${r.excluded} 筆` : '可供參考'}</span>${r.notes.length ? `<span class="quality-note">${escape(r.notes.join('；'))}</span>` : ''}</td></tr>`).join('');
+  $('statistics-foot').innerHTML = `<tr><td>有效年度均值</td><td>${format(s.avgEps)}</td><td>${format(s.avgHi)}</td><td>${format(s.avgLo)}</td><td>${format(s.avgH, 1)}</td><td>${format(s.avgL, 1)}</td><td>${s.peYears} 年納入 PE</td></tr><tr><td colspan="4">高低 PE 均值之平均價（倍）</td><td colspan="2">${format(s.meanPE)}</td><td>有效高低 PE 均值相加 ÷ 2</td></tr><tr><td>最大 / 最小</td><td>${format(s.maxEps)}</td><td>${format(s.maxP)}</td><td>${format(s.minP)}</td><td>${format(s.maxPE, 1)}</td><td>${format(s.minPE, 1)}</td><td>依有效資料計算</td></tr>`;
   renderMobileStatistics();
   $('average-note').textContent = `EPS 平均採 ${s.epsYears} 個全年年度；價格平均採 ${s.priceYears} 個涵蓋 12 個月的年度；PE 平均採 ${s.peYears} 個有效年度。`;
   $('current-price-note').textContent = latest ? `帶入 ${latest.date} 有效收盤價，可自行調整。` : '請自行輸入目前股價。';
@@ -194,13 +195,14 @@ function openSnapshot(snapshot, origin = 'saved') {
   try { localStorage.setItem('pe-lab-last', storage.keyFor(snapshot)); } catch { /* IndexedDB status is reported separately. */ }
 }
 function renderMobileStatistics() {
-  const { rows, summary: s } = analysis;
+  const { rows: historyRows, summary: s } = analysis;
+  const rows = newestFirst(historyRows, 'year');
   const range = (high, low, digits = 2) => `<div class="compact-range"><span>高</span><span class="compact-range-value">${format(high, digits)}</span></div><div class="compact-range"><span>低</span><span class="compact-range-value low-cell">${format(low, digits)}</span></div>`;
-  $('statistics-compact').innerHTML = `<table id="compact-statistics-table" aria-label="五年 EPS、股價與 PE 橫向比較"><colgroup><col class="compact-year-col"><col class="compact-eps-col"><col class="compact-price-col"><col class="compact-pe-col"></colgroup><thead><tr><th scope="col">年度</th><th scope="col">EPS</th><th scope="col">股價（元）</th><th scope="col">PE（倍）</th></tr></thead><tbody>${rows.map(r => `<tr data-stat-year="${r.year}"><th scope="row">${r.roc}${r.notes.length || r.excluded ? '<span class="compact-check-mark" aria-label="此年度有資料須留意">＊</span>' : ''}</th><td class="compact-eps">${format(r.eps)}${!r.completeEPS ? '<span class="compact-check-mark" aria-label="EPS 不足全年">＊</span>' : ''}</td><td>${range(r.hi, r.lo)}</td><td>${range(r.peH, r.peL, 1)}</td></tr>`).join('')}</tbody><tfoot><tr><th scope="row">均值</th><td class="compact-eps">${format(s.avgEps)}</td><td>${range(s.avgHi, s.avgLo)}</td><td>${range(s.avgH, s.avgL, 1)}</td></tr><tr><th scope="row">極值</th><td class="compact-eps">${format(s.maxEps)}</td><td>${range(s.maxP, s.minP)}</td><td>${range(s.maxPE, s.minPE, 1)}</td></tr></tfoot></table>`;
-  $('statistics-extra-values').innerHTML = rows.map(r => `<section class="compact-audit-row"><h4>${r.roc} 年 <small>（${r.year}）</small></h4><p>有效行情 ${r.days} 筆 · EPS ${r.periods} 期 · 排除 ${r.excluded} 筆行情</p><p class="${r.notes.length || r.excluded ? 'compact-audit-warning' : ''}">${escape(r.notes.join('；') || (r.excluded ? `已排除 ${r.excluded} 筆異常行情，統計採用有效資料。` : '可供 PE 參考。'))}</p></section>`).join('');
+  $('statistics-compact').innerHTML = `<table id="compact-statistics-table" aria-label="五年 EPS、股價與 PE 橫向比較"><colgroup><col class="compact-year-col"><col class="compact-eps-col"><col class="compact-price-col"><col class="compact-pe-col"></colgroup><thead><tr><th scope="col">年度</th><th scope="col">EPS</th><th scope="col">股價（元）</th><th scope="col">PE（倍）</th></tr></thead><tbody>${rows.map(r => `<tr data-stat-year="${r.year}"><th scope="row">${r.roc}${r.notes.length || r.excluded ? '<span class="compact-check-mark" aria-label="此年度有資料須留意">＊</span>' : ''}</th><td class="compact-eps">${format(r.eps)}${!r.completeEPS ? '<span class="compact-check-mark" aria-label="EPS 不足全年">＊</span>' : ''}</td><td>${range(r.hi, r.lo)}</td><td>${range(r.peH, r.peL, 1)}</td></tr>`).join('')}</tbody><tfoot><tr><th scope="row">均值</th><td class="compact-eps">${format(s.avgEps)}</td><td>${range(s.avgHi, s.avgLo)}</td><td>${range(s.avgH, s.avgL, 1)}</td></tr><tr><th scope="row" colspan="3">高低 PE 均值之平均價（倍）</th><td>${format(s.meanPE)}</td></tr><tr><th scope="row">極值</th><td class="compact-eps">${format(s.maxEps)}</td><td>${range(s.maxP, s.minP)}</td><td>${range(s.maxPE, s.minPE, 1)}</td></tr></tfoot></table>`;
+  $('statistics-extra-values').innerHTML = newestFirst(rows, 'year').map(r => `<section class="compact-audit-row"><h4>${r.roc} 年 <small>（${r.year}）</small></h4><p>有效行情 ${r.days} 筆 · EPS ${r.periods} 期 · 排除 ${r.excluded} 筆行情</p><p class="${r.notes.length || r.excluded ? 'compact-audit-warning' : ''}">${escape(r.notes.join('；') || (r.excluded ? `已排除 ${r.excluded} 筆異常行情，統計採用有效資料。` : '可供 PE 參考。'))}</p></section>`).join('');
 }
 function renderPriceChart() {
-  const rows = analysis.rows;
+  const rows = newestFirst(analysis.rows, 'year');
   const max = Math.max(...rows.map(x => x.hi || 0)) * 1.08 || 1;
   const left = 50, right = 440, x = n => left + (right - left) * n / max;
   const grid = Array.from({ length: 5 }, (_, i) => { const value = max * i / 4; const px = x(value); return `<path d="M${px} 13V218" stroke="#edf1ed"/><text x="${px}" y="240" text-anchor="middle" fill="#93a396" font-size="12">${Math.round(value)}</text>`; }).join('');
@@ -208,7 +210,7 @@ function renderPriceChart() {
 }
 function renderSummary() {
   const s = analysis.summary;
-  $('report-summary').innerHTML = `<p>在這五年間，有效行情最高為 <strong>${format(s.maxP)} 元</strong>，最低為 <strong>${format(s.minP)} 元</strong>。</p><p>全年 EPS 合計平均 <strong>${format(s.avgEps)} 元</strong>。以 ${s.peYears} 個通過檢核的年度計算，PE 低／高均值為 <strong>${format(s.avgL, 1)}／${format(s.avgH, 1)} 倍</strong>。</p>${analysis.audit.length ? `<p class="report-warnings">共 ${analysis.audit.length} 筆行情或 EPS 紀錄被排除。異常值未納入上述統計。</p>` : ''}${active.warnings.length ? '<p class="report-warnings">部分資料尚未取得，受影響的歷史 PE 不予計算。</p>' : ''}<p class="report-warnings">EPS 為原始單季合計；歷史區間與自訂 PE 情境不能視為未來價格保證。</p>`;
+  $('report-summary').innerHTML = `<p>在這五年間，有效行情最高為 <strong>${format(s.maxP)} 元</strong>，最低為 <strong>${format(s.minP)} 元</strong>。</p><p>全年 EPS 合計平均 <strong>${format(s.avgEps)} 元</strong>。以 ${s.peYears} 個通過檢核的年度計算，PE 低／高均值為 <strong>${format(s.avgL, 1)}／${format(s.avgH, 1)} 倍</strong>。</p><p>高低 PE 均值之平均價為 <strong>${format(s.meanPE)} 倍</strong>；預期 PE 無條件進位為 <strong>${Number.isFinite(s.meanPE) ? Math.ceil(s.meanPE) : "—"} 倍</strong>，用原始中心與間距計算上下各五檔。</p>${analysis.audit.length ? `<p class="report-warnings">共 ${analysis.audit.length} 筆行情或 EPS 紀錄被排除。異常值未納入上述統計。</p>` : ''}${active.warnings.length ? '<p class="report-warnings">部分資料尚未取得，受影響的歷史 PE 不予計算。</p>' : ''}<p class="report-warnings">EPS 為原始單季合計；歷史區間與自訂 PE 情境不能視為未來價格保證。</p>`;
 }
 async function persist(snapshot) {
   // Capture an independent value so later edits cannot change a queued save.
@@ -295,7 +297,7 @@ $('open-audit').onclick = () => {
   $('audit-description').textContent = `${active.stock.id} ${active.stock.name} · 擷取 ${dateFormat(active.fetchedAt)}。以下為查詢起日至擷取日的排除紀錄，包含當年資料。`;
   const notes = [...active.warnings, ...analysis.rows.filter(x => x.notes.length).map(x => `${x.roc} 年：${x.notes.join('；')}`)];
   $('audit-warnings').innerHTML = notes.length ? `<div class="warn-box">${notes.map(escape).join('<br>')}</div>` : '';
-  $('audit-body').innerHTML = analysis.audit.map(a => `<tr><td>${escape(a.date)}</td><td>${escape(a.source)}</td><td>${escape(a.source === 'EPS' ? a.raw.value : a.raw.min)}</td><td>${escape(a.reason)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty-table">未發現需排除的紀錄。</td></tr>';
+  $('audit-body').innerHTML = newestFirst(analysis.audit).map(a => `<tr><td>${escape(a.date)}</td><td>${escape(a.source)}</td><td>${escape(a.source === 'EPS' ? a.raw.value : a.raw.min)}</td><td>${escape(a.reason)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty-table">未發現需排除的紀錄。</td></tr>';
   $('audit-dialog').showModal();
 };
 setView();

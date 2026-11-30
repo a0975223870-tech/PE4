@@ -1,3 +1,4 @@
+import { formatNumber } from './format.js?v=20261130-unified';
 export const API = 'https://api.finmindtrade.com/api/v4/data';
 export const PES = [10, 11, 13, 15, 17, 19, 21, 23, 25, 30];
 export const METHODS = '價格採 FinMind 未還原日行情；排除非正值、無成交、缺值、OHLC 矛盾與衝突重複資料。EPS 是原始單季（或半年）數值合計，非重編年報 EPS。全年資料不足、EPS 非正值或公司行動未驗證的年度不納入 PE 統計。';
@@ -12,6 +13,20 @@ const extreme = (values, fn) => { const a = values.filter(Number.isFinite); retu
 export const normalize = value => String(value).trim().normalize('NFKC').toUpperCase();
 export const taipeiYear = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Taipei', year: 'numeric' }).format(new Date()));
 export const DEFAULT_SCENARIO = Object.freeze({ center: 50, step: 5, steps: 3 });
+// Historical estimates use unrounded five-year means. Round each completed
+// scenario independently; custom assumptions remain a separate saved model.
+export function historicalPE(summary) {
+  const low = summary?.avgL, high = summary?.avgH;
+  const valid = summary?.peYears > 0 && Number.isFinite(low) && Number.isFinite(high) && low > 0 && high >= low;
+  if (!valid) return { valid: false, middle: null, step: null, low: null, high: null, levels: [] };
+  const middle = (high + low) / 2, step = (high - low) / 10;
+  const levels = Array.from({ length: 11 }, (_, i) => {
+    const offset = i - 5;
+    const raw = i === 0 ? low : i === 10 ? high : middle + step * offset;
+    return { offset, raw, pe: Math.ceil(raw) };
+  });
+  return { valid: true, middle, step, low, high, levels };
+}
 export function generatePEs({ center, step, steps }) {
   center = number(center); step = number(step); steps = number(steps);
   if (!(center > 0 && center <= 10000) || !(step > 0 && step <= 10000) || !Number.isInteger(steps) || steps < 1 || steps > 5 || center - step * steps <= 0) return null;
@@ -149,6 +164,7 @@ export function analyze(snapshot) {
   const fullEps = rows.filter(x => x.completeEPS).map(x => x.eps);
   const fullPrices = rows.filter(x => x.completePrice);
   const summary = { avgEps: mean(fullEps), maxEps: extreme(fullEps, Math.max), avgHi: mean(fullPrices.map(x => x.hi)), avgLo: mean(fullPrices.map(x => x.lo)), maxP: extreme(rows.map(x => x.hi), Math.max), minP: extreme(rows.map(x => x.lo), Math.min), avgH: mean(rows.map(x => x.peH)), avgL: mean(rows.map(x => x.peL)), maxPE: extreme(rows.map(x => x.peH), Math.max), minPE: extreme(rows.map(x => x.peL), Math.min), epsYears: fullEps.length, priceYears: fullPrices.length, peYears: rows.filter(x => x.eligible).length };
+  summary.meanPE = historicalPE(summary).middle;
   return { rows, summary, audit, prices, epsRows, latest: prices.at(-1) || null };
 }
 export function valuation(current, forecast) {
@@ -158,11 +174,11 @@ export function valuation(current, forecast) {
 }
 export function reportText(snapshot, result) {
   const { stock, fetchedAt, endYear } = snapshot, s = result.summary;
-  const fmt = n => Number.isFinite(n) ? n.toFixed(2) : '無可用資料';
-  return `${stock.id} ${stock.name}｜五年研究摘要\n統計期間：民國 ${endYear - 4 - 1911}–${endYear - 1911} 年（不含今年）\n擷取時間：${fetchedAt}\n五年有效行情最低價：${fmt(s.minP)} 元；最高價：${fmt(s.maxP)} 元。\n全年 EPS 合計平均：${fmt(s.avgEps)} 元（${s.epsYears} 年）。\n歷史 PE 低／高均值：${fmt(s.avgL)}／${fmt(s.avgH)} 倍（${s.peYears} 個有效年度）。\n排除異常與重複行情：${result.audit.filter(x => x.source === '股價').length} 筆（含查詢範圍內當年資料）；可於資料檢核查看原因。\n${result.rows.filter(r => r.notes.length).map(r => `${r.roc} 年：${r.notes.join('；')}`).join('\n')}\n${snapshot.warnings.join('\n')}\n\n${forecastSummaryText(snapshot.inputs)}\n\n${METHODS}\n不同年度未還原價格可能受公司行動影響，不宜直接視為同股數基準。PE 高低為當年度價格除以當年度 EPS 合計，並非當日公告的歷史本益比；報酬為情境價差，不含股利、手續費與稅。\n來源：${API}\n本摘要為資料與假設的整理，非獲利預測。`;
+  const fmt = n => formatNumber(n, 2, '無可用資料');
+  return `${stock.id} ${stock.name}｜五年研究摘要\n統計期間：民國 ${endYear - 4 - 1911}–${endYear - 1911} 年（不含今年）\n擷取時間：${fetchedAt}\n五年有效行情最低價：${fmt(s.minP)} 元；最高價：${fmt(s.maxP)} 元。\n全年 EPS 合計平均：${fmt(s.avgEps)} 元（${s.epsYears} 年）。\n歷史 PE 低／高均值：${fmt(s.avgL)}／${fmt(s.avgH)} 倍（${s.peYears} 個有效年度）。\n高低 PE 均值之平均價：${fmt(s.meanPE)} 倍；預期 PE：${Number.isFinite(s.meanPE) ? Math.ceil(s.meanPE) : "無可用資料"} 倍（無條件進位）。\n排除異常與重複行情：${result.audit.filter(x => x.source === '股價').length} 筆（含查詢範圍內當年資料）；可於資料檢核查看原因。\n${result.rows.filter(r => r.notes.length).map(r => `${r.roc} 年：${r.notes.join('；')}`).join('\n')}\n${snapshot.warnings.join('\n')}\n\n${forecastSummaryText(snapshot.inputs)}\n\n${METHODS}\n不同年度未還原價格可能受公司行動影響，不宜直接視為同股數基準。PE 高低為當年度價格除以當年度 EPS 合計，並非當日公告的歷史本益比；報酬為情境價差，不含股利、手續費與稅。\n來源：${API}\n本摘要為資料與假設的整理，非獲利預測。`;
 }
 export function forecastSummaryText(inputs) {
-  const m = multiValuation(inputs), fmt = n => Number.isFinite(n) ? n.toFixed(2) : '—';
+  const m = multiValuation(inputs), fmt = n => formatNumber(n);
   const center = m.rows.find(r => r.pe === m.inputs.scenario.center);
   const lines = [`多年 EPS 與自訂 PE 假設`, `目前輸入股價：${fmt(m.current)} 元。預期 PE：${fmt(m.inputs.scenario.center)} 倍。`, `情境 PE：${m.inputs.scenario.levels.map(fmt).join(' / ')} 倍。`];
   m.forecasts.forEach((f, i) => { const v = center?.results[i]; lines.push(`${f.year || '未填年度'} 年：預估 EPS ${fmt(f.eps)} 元，目前 PE ${fmt(f.pe)} 倍；預期情境價 ${fmt(v?.price)} 元，價差報酬 ${Number.isFinite(v?.change) ? fmt(v.change * 100) + '%' : '—'}。${f.reason}`); });

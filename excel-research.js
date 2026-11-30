@@ -1,6 +1,7 @@
-import { API } from './analysis.js?v=20261127-brief';
-import { smileBands } from './research.js?v=20261127-brief';
-import { researchSummary } from './research-summary.js?v=20261127-brief';
+import { API } from './analysis.js?v=20261130-unified';
+import { smileBands } from './research.js?v=20261130-unified';
+import { researchSummary } from './research-summary.js?v=20261130-unified';
+import { excelNumberText, formatNumber, newestFirst } from './format.js?v=20261130-unified';
 
 export function researchSheets(snapshot, result, model, research, h, settings = {}) {
   const { formula, styled, linked, priceFormula, yearValid } = h;
@@ -15,11 +16,22 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
   function wide(s, text, style = 11, height = 36, last = 'E') { const r = row(s, [text], style); s.merges.push(`A${r}:${last}${r}`); s.rowHeights[r] = height; }
   function heading(s, text, cols = 'E') { wide(s, text, 5, 36, cols); }
   const numeric = (value, percent = false) => styled(value, percent ? 18 : 8);
-  const num = value => Number.isFinite(value) ? value.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '未取得';
+  const num = value => formatNumber(value, 2, '未取得');
+  function forecastBlock(s, includeTarget = false) {
+    row(s, ['未來民國年度', '預估EPS（元）', '手動目前股價（元）', '目前PE（倍）', includeTarget ? '預期情境價（元）' : '性質'], 6);
+    model.forecasts.forEach((v, i) => {
+      const eps = `'五年統計'!$I$${3 + i * 2}`;
+      const targetRow = Math.max(24, 13 + model.rows.length + 3) + 2 + i;
+      row(s, [styled(v.year, 19), linked(eps, v.eps, 15), linked("'五年統計'!$A$12", model.current, 15), yearValid(v, model.forecasts) ? formula(`IF(AND(ISNUMBER(${eps}),${eps}>0,ISNUMBER('五年統計'!$A$12),'五年統計'!$A$12>0),'五年統計'!$A$12/${eps},"")`, v.pe, 15, true) : styled(null, 15), includeTarget ? linked(`'五年統計'!$I$${targetRow}`, model.rows[model.centerIndex]?.results[i]?.price, 15) : v.reason || '使用者預估，非已公告EPS']);
+    });
+    s.freeze = s.rows.length;
+  }
+  const chipNumber = value => styled(value, 24);
   const t = research.technical, c = research.chips, f = research.fundamental;
 
   const short = sheet('短線分析（初步）', [25, 23, 22, 23, 34, 18, 22, 18]);
   heading(short, `${title}｜短線分析（初步）`);
+  forecastBlock(short);
   wide(short, `分析擷取 ${research.fetchedAt}；行情截至 ${t.date || '無可用資料'}。股價採未還原日收盤，與手動試算股價分開。`);
   row(short, ['個股盤勢強弱', t.strength, '判讀條件', '收盤 > MA20 > MA60 為偏強；反向為偏弱，其餘整理。']);
   row(short, ['指標', '數值', '單位／算法', '資料日期', '檢核'], 6);
@@ -36,31 +48,27 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
   wide(short, '短線為均線與價差的初步規則分析。未還原價格受除權息、減資或分割影響；不將此處價差當作含息總報酬。');
   if (t.staleDays > 7) wide(short, `行情距擷取日已 ${t.staleDays} 天，僅供歷史判讀。`);
   wide(short, `來源：${API}?dataset=TaiwanStockPrice&data_id=${snapshot.stock.id}；參考標的 0050。`);
-  row(short, ['未來民國年度', '預估EPS（元）', '手動目前股價（元）', '目前PE（倍）', '性質'], 6);
-  model.forecasts.forEach((v, i) => {
-    const eps = `'五年統計'!$I$${3 + i * 2}`;
-    row(short, [styled(v.year, 19), linked(eps, v.eps, 8), linked("'五年統計'!$A$12", model.current, 8), yearValid(v, model.forecasts) ? formula(`IF(AND(ISNUMBER(${eps}),${eps}>0,ISNUMBER('五年統計'!$A$12),'五年統計'!$A$12>0),'五年統計'!$A$12/${eps},"")`, v.pe, 8, true) : styled(null, 8), v.reason || '使用者預估，非已公告EPS']);
-  });
   wide(short, '下列為短線分析實際採用的有效行情；被排除資料與原因見「資料檢核」。');
   row(short, ['日期', '開盤', '最高', '最低', '收盤', '成交股數', '標的'], 6);
-  t.prices.forEach(p => row(short, [p.date, p.open, p.max, p.min, p.close, p.Trading_Volume, snapshot.stock.id]));
+  newestFirst(t.prices).forEach(p => row(short, [p.date, p.open, p.max, p.min, p.close, p.Trading_Volume, snapshot.stock.id]));
   row(short, ['0050參考行情日期', '開盤', '最高', '最低', '收盤', '成交股數', '標的'], 6);
-  t.benchmark.forEach(p => row(short, [p.date, p.open, p.max, p.min, p.close, p.Trading_Volume, '0050']));
+  newestFirst(t.benchmark).forEach(p => row(short, [p.date, p.open, p.max, p.min, p.close, p.Trading_Volume, '0050']));
 
   const chip = sheet('籌碼面數據', [23, 23, 23, 24, 24, 24, 22]);
   heading(chip, `${title}｜籌碼面數據`);
-  wide(chip, `法人資料截至 ${c.date || '未取得'}；融資融券截至 ${c.marginDate || '未取得'}。法人彙總單位：張＝股數÷1,000。`);
   row(chip, ['交易日數', '外資（不含外資自營）', '外資自營商', '投信', '自營商', '合計', '期末日'], 6);
-  c.windows.forEach(w => row(chip, [styled(w.days, 19), w.foreign, w.foreignDealer, w.trust, w.dealer, w.total, w.to]));
+  c.windows.forEach(w => row(chip, [styled(w.days, 19), ...[w.foreign, w.foreignDealer, w.trust, w.dealer, w.total].map(chipNumber), w.to]));
+  chip.freeze = chip.rows.length;
+  wide(chip, `法人資料截至 ${c.date || '未取得'}；融資融券截至 ${c.marginDate || '未取得'}。法人彙總單位：張＝股數÷1,000。`);
   wide(chip, '以個股最近1／5／20筆有效行情日期對齊法人資料；任一日或法人分類缺值，該項合計留白。自營商合併／拆分不重複加總。', 11, 42);
   row(chip, ['融資餘額', c.marginBalance, '當日增減', c.marginChange, '原始單位', c.marginDate]);
   row(chip, ['融券餘額', c.shortBalance, '當日增減', c.shortChange, '原始單位', c.marginDate]);
   wide(chip, '融資融券保留 FinMind 資料原始單位，未與法人股數直接混合；缺值不當成0。');
   wide(chip, '來源與分類說明：https://finmind.github.io/tutor/TaiwanMarket/Chip/');
   row(chip, ['法人日期', '原始分類', '買進（股）', '賣出（股）', '買賣超（股）'], 6);
-  c.institutions.forEach(p => row(chip, [p.date, p.name, Number(p.buy), Number(p.sell), Number(p.buy) - Number(p.sell)]));
+  newestFirst(c.institutions).forEach(p => row(chip, [p.date, p.name, Number(p.buy), Number(p.sell), chipNumber(Number(p.buy) - Number(p.sell))]));
   row(chip, ['融資融券日期', '融資今日餘額', '融資昨日餘額', '融券今日餘額', '融券昨日餘額'], 6);
-  c.margin.forEach(p => row(chip, [p.date, Number(p.MarginPurchaseTodayBalance), Number(p.MarginPurchaseYesterdayBalance), Number(p.ShortSaleTodayBalance), Number(p.ShortSaleYesterdayBalance)]));
+  newestFirst(c.margin).forEach(p => row(chip, [p.date, Number(p.MarginPurchaseTodayBalance), Number(p.MarginPurchaseYesterdayBalance), Number(p.ShortSaleTodayBalance), Number(p.ShortSaleYesterdayBalance)]));
 
   const fundamental = sheet('四面向研究摘要', [25, 24, 25, 24, 32]);
   const narrative = researchSummary(snapshot, result, research, settings);
@@ -69,18 +77,14 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
     wide(fundamental, text, style, Math.max(30, Math.ceil(units / 124) * 21 + 8));
   };
   heading(fundamental, title);
+  forecastBlock(fundamental, true);
   reportLine(`產業：${snapshot.stock.industry || '未提供'}｜${t.date || '未取得行情'}收盤 ${num(t.close)} 元｜最近四季EPS對應收盤PE：${t.close > 0 && f.ttmEPS > 0 ? num(t.close / f.ttmEPS) + ' 倍' : '未取得'}`);
   reportLine(`近五年最高價 ${num(result.summary.maxP)} 元、最低價 ${num(result.summary.minP)} 元；平均高PE ${num(result.summary.avgH)} 倍、平均低PE ${num(result.summary.avgL)} 倍。`);
-  reportLine('年度預估EPS與目前股價', 23);
-  row(fundamental, ['民國年度', '預估EPS（元）', '試算股價（元）', '目前PE（倍）', '預期情境價（元）'], 6);
-  model.forecasts.forEach((v, i) => {
-    const mainRow = Math.max(24, 13 + model.rows.length + 3) + 2 + i;
-    const target = model.rows.find(r => r.pe === model.center)?.results[i];
-    row(fundamental, [styled(v.year, 19), linked(`'五年統計'!$I$${3 + i * 2}`, v.eps, 15), linked("'五年統計'!$A$12", model.current, 15), linked(`'五年統計'!$J$${3 + i * 2}`, v.pe, 15), linked(`'五年統計'!$I$${mainRow}`, target?.price, 15)]);
-  });
+  const meanRow = row(fundamental, ['高低 PE 均值之平均價（倍）', linked("'五年統計'!$G$8", model.middle, 15), '預期PE（進位）', linked("'五年統計'!$J$8", Number.isFinite(model.middle) ? Math.ceil(model.middle) : null, 15), '五年有效高低PE均值之平均']);
+  fundamental.rowHeights[meanRow] = 42;
   for (const [label, lines] of [['基本面', narrative.fundamental], ['籌碼面', narrative.chips], ['技術面', narrative.technical]]) {
     reportLine(label, 23);
-    lines.forEach(line => reportLine(line));
+    lines.filter(line => label !== '基本面' || !line.startsWith('高低 PE 均值之平均價')).forEach(line => reportLine(line));
   }
   reportLine('題材面', 23);
   narrative.theme.forEach(item => {
@@ -106,31 +110,33 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
     ['月營收年增', numeric(f.revenueYoY, true), f.month, '本月／去年同月－1', '缺比較期留白'],
     ['年初至今營收', f.ytdRevenue, f.month, '同年1月至最新月份（元）', '缺任一月留白'],
     ['累計營收年增', numeric(f.ytdYoY, true), f.month, '相同月份累計比較', '兩年度月份均須齊全'],
-  ].forEach(values => row(fundamental, values));
+  ].sort((a,b) => String(b[2]).localeCompare(String(a[2]))).forEach(values => row(fundamental, values));
   wide(fundamental, '來源：https://finmind.github.io/tutor/TaiwanMarket/Fundamental/；本頁為數據自動摘要，無需AI帳號，不產生未來獲利保證。');
   row(fundamental, ['營收月份', '營收（元）', '資料日期', '股票代號', '原始國別'], 6);
-  f.revenue.forEach(p => row(fundamental, [`${p.revenue_year}-${String(p.revenue_month).padStart(2, '0')}`, Number(p.revenue), p.date, p.stock_id, p.country || '']));
+  newestFirst(f.revenue.map(p => ({ ...p, period: `${p.revenue_year}-${String(p.revenue_month).padStart(2, '0')}` })), 'period').forEach(p => row(fundamental, [p.period, Number(p.revenue), p.date, p.stock_id, p.country || '']));
   row(fundamental, ['財報期末', '原始科目', '原始金額／數值', '原始名稱', '股票代號'], 6);
-  f.financials.forEach(p => row(fundamental, [p.date, p.type, Number(p.value), p.origin_name || '', p.stock_id]));
+  newestFirst(f.financials).forEach(p => row(fundamental, [p.date, p.type, Number(p.value), p.origin_name || '', p.stock_id]));
 
-  const smile = sheet('微笑曲線', [23, 16, 17, 17, 30, 3, 18, 18, 16, 16, 16, 16, 16, 16]);
-  heading(smile, `${title}｜PE微笑曲線`);
+  function createSmile(selected, name = '微笑曲線') {
+  const smile = sheet(name, [23, 16, 17, 17, 30, 3, 18, 18, 16, 16, 16, 16, 16, 16]);
+  const forecast = model.forecasts[selected];
+  heading(smile, `${title}｜${forecast.year ?? '未填年度'}年PE微笑曲線`);
   wide(smile, '橘色U線與三層橫線為估值分層示意，非等比例價格或走勢。', 11, 32);
   row(smile, ['情境', '代表PE', '情境價格（元）', 'PE區間', '圖上標籤'], 6);
-  const selected = Math.max(0, Math.min(2, Number(settings.forecastIndex) || 0)), forecast = model.forecasts[selected];
   const epsRef = `'五年統計'!$I$${3 + selected * 2}`, bands = smileBands(model), diagramRows = [];
   bands.forEach(band => {
-    const index = band.label === '高 PE' ? model.rows.length - 1 : band.label === '低 PE' ? 0 : model.rows.findIndex(r => r.pe === model.center);
+    const index = band.label === '高 PE' ? model.rows.length - 1 : band.label === '低 PE' ? 0 : model.centerIndex;
     const r = smile.rows.length + 1, lo = `'五年統計'!$B$${13 + Math.max(0, index - 1)}`, hi = `'五年統計'!$B$${13 + Math.min(model.rows.length - 1, index + 1)}`;
     const price = model.validScenario && forecast.valid ? band.pe * forecast.eps : null;
     const peText = num(band.pe), rangeText = `${num(band.from)}–${num(band.to)}`, priceText = `PE=${peText}，價格=${Number.isFinite(price) ? num(price) + '元' : '未設定有效EPS'}`;
-    row(smile, [band.label, model.validScenario ? linked(`'五年統計'!$B$${13 + index}`, band.pe, 15) : styled(null,15), model.validScenario && yearValid(forecast, model.forecasts) ? formula(priceFormula(`B${r}`, epsRef), price, 15, true) : styled(null,15), model.validScenario ? formula(`IF(COUNT(${lo},${hi})=2,TEXT(${lo},"0.00")&"–"&TEXT(${hi},"0.00"),"")`, rangeText, 20, true) : styled('未取得'), formula(`"PE="&IF(ISNUMBER(B${r}),TEXT(B${r},"0.00"),"未取得")&"，價格="&IF(ISNUMBER(C${r}),TEXT(C${r},"0.00")&"元","未設定有效EPS")`, priceText, 20, true)]);
+    row(smile, [band.label, model.validScenario ? linked(`'五年統計'!$B$${13 + index}`, band.pe, 15) : styled(null,15), model.validScenario && yearValid(forecast, model.forecasts) ? formula(priceFormula(`B${r}`, epsRef), price, 15, true) : styled(null,15), model.validScenario ? formula(`IF(COUNT(${lo},${hi})=2,${excelNumberText(lo)}&"–"&${excelNumberText(hi)},"")`, rangeText, 20, true) : styled('未取得'), formula(`"PE="&IF(ISNUMBER(B${r}),${excelNumberText(`B${r}`)},"未取得")&"，價格="&IF(ISNUMBER(C${r}),${excelNumberText(`C${r}`)}&"元","未設定有效EPS")`, priceText, 20, true)]);
     diagramRows.push(r);
   });
   const toleranceRow = row(smile, ['準備（容忍價）', styled(settings.tolerance > 0 ? settings.tolerance : null, 15), '', '', '']);
-  smile.rows[toleranceRow - 1][4] = formula(`IF(AND(ISNUMBER(B${toleranceRow}),B${toleranceRow}>0),TEXT(B${toleranceRow},"0.00")&"元","未設定")`, settings.tolerance > 0 ? num(settings.tolerance) + '元' : '未設定', 20, true);
+  smile.rows[toleranceRow - 1][4] = formula(`IF(AND(ISNUMBER(B${toleranceRow}),B${toleranceRow}>0),${excelNumberText(`B${toleranceRow}`)}&"元","未設定")`, settings.tolerance > 0 ? num(settings.tolerance) + '元' : '未設定', 20, true);
   wide(smile, `${forecast.year ?? '未填年度'}年EPS假設；上下各${model.steps}檔。PE區間取代表值的相鄰檔位；容忍價由使用者自行輸入。`);
   wide(smile, `本次採${model.source === 'history' ? '歷史微笑曲線' : '原自訂PE情境'}；原自訂試算保留於「評價試算」。`);
+  if (model.source === 'history') wide(smile, '以五年有效高低PE均值計算原始中心與間距，上下各5檔共11檔；每檔計算完成後無條件進位。');
   if (!model.validScenario) model.errors.forEach(error => wide(smile, error));
   row(smile, ['情境', 'PE（倍）', ...model.forecasts.map(p => `${p.year ?? '未填'}年價格（元）`)], 6);
   const firstData = smile.rows.length + 1;
@@ -138,7 +144,8 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
     const peRow = 13 + i, rowNumber = smile.rows.length + 1;
     row(smile, [r.representative ? (i === 0 ? '低PE' : i === model.rows.length - 1 ? '高PE' : '預期PE') : r.zone, linked(`'五年統計'!$B$${peRow}`, r.pe, 15), ...r.results.map((p, j) => yearValid(model.forecasts[j], model.forecasts) && model.validScenario ? formula(priceFormula(`B${rowNumber}`, `'五年統計'!$I$${3 + j * 2}`), p.price, 8, true) : styled(null, 8))]);
   });
-  if (model.validScenario && model.rows.length) {
+  if (!forecast.valid) wide(smile, '此年度尚未完成有效年度與正值EPS，未產生年度曲線。');
+  if (model.validScenario && model.rows.length && forecast.valid) {
     while (smile.rows.length < Math.max(24, firstData + model.rows.length + 2)) smile.rows.push([]);
     wide(smile, '以下為示意圖座標與標籤引用資料；座標高度不是實際PE或價格。');
     row(smile, ['情境位置', '示意高度'], 6);
@@ -154,5 +161,9 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
     addSeries([-1.18, 0], [.33,.33], { hiddenLine: true, labels: [{ index: 0, cell: `A${toleranceRow}`, text: '準備（容忍價）', position: 'l' }, { index: 1, cell: `E${toleranceRow}`, text: smile.rows[toleranceRow - 1][4].value, position: 't' }] });
     smile.chart = { sheet: smile.name, title: `${forecast.year ?? '未填年度'}年 PE微笑曲線`, series };
   }
-  return [short, chip, fundamental, smile];
+  return smile;
+  }
+  const validYears = newestFirst(model.forecasts.map((f, index) => ({ ...f, index })).filter(f => f.valid), 'year');
+  const curves = settings.curveMode === 'all' && validYears.length ? validYears.map(f => createSmile(f.index, `微笑曲線_${f.year}年`)) : [createSmile(Math.max(0, Math.min(2, Number(settings.forecastIndex) || 0)))];
+  return [short, chip, fundamental, ...curves];
 }

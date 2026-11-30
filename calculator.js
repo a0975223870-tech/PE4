@@ -1,7 +1,8 @@
-import { generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261127-brief';
-import { smileBands, smileValuation } from './research.js?v=20261127-brief';
+import { generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261130-unified';
+import { smileBands, smileValuation } from './research.js?v=20261130-unified';
+import { formatNumber, newestFirst } from './format.js?v=20261130-unified';
 const $ = id => document.getElementById(id);
-const fmt = (n, d = 2) => Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
+const fmt = formatNumber;
 const pct = n => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${fmt(n * 100, 1)}%` : '—';
 const yearLabel = f => f.year ? `${f.year} 年` : '未填年度';
 export function createCalculator({ onChange, getHistoryPE }) {
@@ -13,7 +14,7 @@ export function createCalculator({ onChange, getHistoryPE }) {
   $('valuation-forecasts').innerHTML = fields('valuation');
   function setValue(field, value) { if (field !== document.activeElement) field.value = value ?? ''; }
   function render() {
-    const m = multiValuation(inputs);
+    const m = multiValuation(inputs), historical = smileValuation(inputs, getHistoryPE?.());
     document.querySelectorAll('[data-current]').forEach(el => setValue(el, inputs.current));
     document.querySelectorAll('[data-forecast-year]').forEach(el => setValue(el, inputs.forecasts[el.dataset.forecastYear].year));
     document.querySelectorAll('[data-forecast-eps]').forEach(el => setValue(el, inputs.forecasts[el.dataset.forecastEps].eps));
@@ -23,7 +24,7 @@ export function createCalculator({ onChange, getHistoryPE }) {
     for (const el of document.querySelectorAll('[data-forecast-feedback]')) {
       const f = m.forecasts[el.dataset.forecastFeedback];
       el.dataset.valid = String(f.valid && m.currentValid);
-      el.innerHTML = `<span>目前 PE</span><strong>${fmt(f.pe)}<small>${Number.isFinite(f.pe) ? ' 倍' : ''}</small></strong><span class="forecast-reason">${f.reason || (!m.currentValid ? '輸入正值股價後換算' : `${f.year} 年 EPS 假設`)}</span>`;
+      el.innerHTML = `<span>目前 PE</span><strong>${fmt(f.pe)}<small>${Number.isFinite(f.pe) ? ' 倍' : ''}</small></strong><span class="forecast-reason">${f.reason || (!m.currentValid ? '輸入正值股價後換算' : `${f.year} 年 EPS 假設`)}</span><span class="forecast-reason">歷史均值預期 ${fmt(historical.center)} 倍 · 情境價 ${fmt(historical.rows[historical.centerIndex]?.results[Number(el.dataset.forecastFeedback)]?.price)} 元</span>`;
     }
     $('scenario-status').textContent = m.errors.length ? m.errors.join(' ') : `預期 ${fmt(inputs.scenario.center, 1)} 倍 · ${inputs.scenario.levels.map(p => fmt(p, Number.isInteger(p) ? 0 : 1)).join(' / ')} 倍`;
     $('scenario-status').classList.toggle('invalid', !m.validScenario);
@@ -45,15 +46,23 @@ export function createCalculator({ onChange, getHistoryPE }) {
     });
     const reps = m.representatives.map(pe => m.rows.find(r => r.pe === pe));
     $('scenario-cards').innerHTML = reps.map(r => `<article class="scenario-card"><p>${r.zone}代表值 · ${fmt(r.pe, Number.isInteger(r.pe) ? 0 : 1)} 倍</p>${r.results.map((v, i) => `<div class="scenario-year"><span>${yearLabel(m.forecasts[i])}</span><strong>${fmt(v.price)}</strong><small class="${v.change > 0 ? 'positive' : v.change < 0 ? 'negative' : ''}">${pct(v.change)}</small></div>`).join('')}</article>`).join('');
-    for (let i = 0; i < 3; i++) $('smile-year').options[i].textContent = yearLabel(m.forecasts[i]);
+    for (const select of [$('smile-year'), $('smile-export-year')]) m.forecasts.forEach((f,i) => {
+      const option = select.querySelector(`option[value="${i}"]`);
+      option.textContent = `${yearLabel(f)} · EPS ${fmt(f.eps)}${f.reason ? '（未完成）' : ''}`;
+    });
     renderSmile(m);
   }
   function renderSmile(m = multiValuation(inputs)) {
-    const index = Number($('smile-year').value), f = m.forecasts[index];
+    const value = $('smile-year').value;
     const smile = smileValuation(inputs, getHistoryPE?.(), { source: $('export-pe-source').value, steps: number($('smile-steps').value) });
     if (!smile.validScenario) { $('smile-chart').innerHTML = `<p class="empty-table">${smile.errors.join(' ')}</p>`; return; }
+    const forecasts = value === 'all' ? newestFirst(m.forecasts.filter(f => f.valid), 'year') : [m.forecasts[Number(value) || 0]];
+    if (!forecasts.length) { $('smile-chart').innerHTML = '<p class="empty-table">尚無有效年度與正值EPS。請先完成年度預估，便可顯示各年度微笑曲線。</p>'; return; }
     const tolerance = number($('smile-tolerance').value);
-    $('smile-chart').innerHTML = `<div class="smile-range-header">PE區間</div><div class="smile-diagram"><svg viewBox="0 0 640 350" preserveAspectRatio="none" role="img" aria-label="橘色U形估值示意，依高PE、預期、低PE與容忍價分層"><path d="M150 15Q320 615 490 15" stroke="#fb702b" stroke-width="3" fill="none"/></svg>${smileBands(smile).map(b => `<div class="smile-band"><span class="smile-band-label">${b.label}</span><span class="smile-band-price"><strong>PE=${fmt(b.pe)}</strong><span class="smile-price-caption">${f?.valid ? `價格=${fmt(b.pe * f.eps)}元` : '價格待有效EPS'}</span></span><span class="smile-band-range">${fmt(b.from)}–${fmt(b.to)}</span></div>`).join('')}<div class="smile-band smile-tolerance"><span class="smile-band-label">準備<br>（容忍價）</span><span class="smile-band-price">${tolerance > 0 ? `${fmt(tolerance)} 元` : '未設定'}</span><span></span></div></div><p class="smile-chart-caption">${f?.year ? `${f.year}年EPS假設；` : ''}${smile.source === 'history' ? '預期PE＝五年高低PE均值之均值；低／高PE取五年最低／最高。' : '採用原自訂PE情境。'}共${smile.rows.length}檔。PE區間取代表值相鄰檔位；曲線為估值分層示意，非等比例價格或走勢。</p>`;
+    const diagrams = forecasts.map(f => {
+    return `<section class="smile-year-result" data-smile-result-year="${f?.year || ''}"><h4>${yearLabel(f)}預估 · EPS ${fmt(f?.eps)} 元</h4><div class="smile-range-header">PE區間</div><div class="smile-diagram"><svg viewBox="0 0 640 350" preserveAspectRatio="none" role="img" aria-label="${yearLabel(f)}橘色U形估值示意"><path d="M150 15Q320 615 490 15" stroke="#fb702b" stroke-width="3" fill="none"/></svg>${smileBands(smile).map(b => `<div class="smile-band"><span class="smile-band-label">${b.label}</span><span class="smile-band-price"><strong>PE=${fmt(b.pe)}</strong><span class="smile-price-caption">${f?.valid ? `價格=${fmt(b.pe * f.eps)}元` : '價格待有效EPS'}</span></span><span class="smile-band-range">${fmt(b.from)}–${fmt(b.to)}</span></div>`).join('')}<div class="smile-band smile-tolerance"><span class="smile-band-label">準備<br>（容忍價）</span><span class="smile-band-price">${tolerance > 0 ? `${fmt(tolerance)} 元` : '未設定'}</span><span></span></div></div></section>`;
+    }).join('');
+    $('smile-chart').innerHTML = `${diagrams}<p class="smile-chart-caption">${smile.source === 'history' ? '預期PE＝高低 PE 均值之平均價進位；低／高PE採五年有效均值。間距＝高低均值差÷10；以原始中心計算各檔後無條件進位。' : '採用原自訂PE情境。'}共${smile.rows.length}檔。PE區間取代表值相鄰檔位；曲線為估值分層示意，非等比例價格或走勢。</p>`;
   }
   function changed(event) {
     const el = event.target;
@@ -69,7 +78,10 @@ export function createCalculator({ onChange, getHistoryPE }) {
   document.addEventListener('input', changed);
   $('reset-scenarios').onclick = () => { const levels = generatePEs(inputs.scenario); if (levels) inputs.scenario.levels = levels; render(); onChange?.(structuredClone(inputs)); };
   $('valuation-form').onsubmit = event => { event.preventDefault(); render(); onChange?.(structuredClone(inputs), true); };
-  $('smile-year').onchange = () => renderSmile();
+  for (const select of [$('smile-year'), $('smile-export-year')]) select.onchange = () => {
+    for (const target of [$('smile-year'), $('smile-export-year')]) target.value = select.value;
+    renderSmile();
+  };
   render();
   return { getInputs: () => structuredClone(inputs), setInputs: value => { inputs = normalizeInputs(value); render(); }, render };
 }

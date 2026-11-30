@@ -1,16 +1,18 @@
-import { analyzeResearch, loadResearch, smileValuation } from './research.js?v=20261127-brief';
-import { number } from './analysis.js?v=20261127-brief';
-import { researchSummary } from './research-summary.js?v=20261127-brief';
+import { analyzeResearch, loadResearch, smileValuation } from './research.js?v=20261130-unified';
+import { number } from './analysis.js?v=20261130-unified';
+import { researchSummary } from './research-summary.js?v=20261130-unified';
+import { financialTextRuns } from './format.js?v=20261130-unified';
 const $ = id => document.getElementById(id);
 const fmt = n => Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—';
 export function researchSettings() {
   const steps = Number($('smile-steps').value);
-  if ($('export-pe-source').value !== 'custom' && (!Number.isInteger(steps) || steps < 1 || steps > 10)) throw new Error('微笑曲線上下檔數請填入1–10的整數。');
+  // The historical range always uses five levels above and below its raw midpoint.
   const tolerance = number($('smile-tolerance').value);
   if ($('smile-tolerance').value.trim() && !(tolerance > 0)) throw new Error('容忍價請輸入正值，或留白不設定。');
   const themeSource = $('theme-source').value.trim();
   if (themeSource) { try { if (!['https:', 'http:'].includes(new URL(themeSource).protocol)) throw new Error(); } catch { throw new Error('題材來源請填入完整的http或https網址。'); } }
-  return { source: $('export-pe-source').value, steps, tolerance, forecastIndex: Number($('smile-year').value) || 0, themeNotes: $('theme-notes').value.slice(0,2000), themeSource, themeDate: $('theme-date').value };
+  const year = $('smile-export-year').value;
+  return { source: $('export-pe-source').value, steps, tolerance, curveMode: year === 'all' ? 'all' : 'selected', forecastIndex: year === 'all' ? null : Number(year), themeNotes: $('theme-notes').value.slice(0,2000), themeSource, themeDate: $('theme-date').value };
 }
 export function createResearchControls({ getSnapshot, getResult, request, repaint }) {
   const cache = new Map();
@@ -32,7 +34,7 @@ export function createResearchControls({ getSnapshot, getResult, request, repain
     }
     try {
       const model = smileValuation(snapshot.inputs, result.summary, researchSettings());
-      $('export-pe-summary').textContent = model.validScenario ? `低PE ${fmt(model.low)} → 預期PE ${fmt(model.center)} → 高PE ${fmt(model.high)} 倍，共${model.rows.length}檔。` : model.errors.join(' ');
+      $('export-pe-summary').textContent = model.validScenario ? `低PE ${fmt(model.low)} → 預期PE ${fmt(model.center)} → 高PE ${fmt(model.high)} 倍，共${model.rows.length}檔。${model.source === "history" ? `原始中心 ${fmt(model.middle)} 倍、間距 ${fmt(model.step)} 倍；各檔完成後無條件進位。` : ""}` : model.errors.join(' ');
     } catch (e) { $('export-pe-summary').textContent = e.message; }
   }
   async function prepare(snapshot, result, force = false) {
@@ -49,7 +51,13 @@ export function createResearchControls({ getSnapshot, getResult, request, repain
       for (const [label, lines] of [['基本面', summary.fundamental], ['籌碼面', summary.chips], ['技術面', summary.technical], ['題材面', summary.theme]]) {
         const section = document.createElement('section'), heading = document.createElement('h4'); heading.textContent = label; section.append(heading);
         for (const line of lines) {
-          const p = document.createElement('p'); p.textContent = typeof line === 'string' ? line : line.text; section.append(p);
+          const p = document.createElement('p');
+          for (const run of financialTextRuns(typeof line === 'string' ? line : line.text)) {
+            const span = document.createElement('span'); span.textContent = run.text;
+            if (run.kind === 'buy' || run.kind === 'sell') span.className = `chip-${run.kind}`;
+            p.append(span);
+          }
+          section.append(p);
           if (typeof line !== 'string' && line.source) { const source = document.createElement('p'); source.className = 'research-preview-source'; source.textContent = line.source; section.append(source); }
         }
         body.append(section);
