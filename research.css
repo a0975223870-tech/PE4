@@ -43,3 +43,5 @@
 .smile-chart-caption{padding:0 18px 18px;color:#647b6b;font-size:.9rem;line-height:1.7}
 @media(max-width:700px){.research-export-settings{padding:16px}.research-export-controls{grid-template-columns:1fr}.research-export-controls .button{justify-content:center}.smile-representatives{gap:6px;padding:0 8px 8px}.smile-representatives div{font-size:.875rem}.smile-representatives strong{font-size:1rem}}
 @media print{.research-export-settings{display:none}}
+
+#statistics-foot .statistics-extremes td{font-size:1.05rem;font-weight:750;color:#244e40}.statistics-compact .statistics-extremes th,.statistics-compact .statistics-extremes td{font-size:.95rem;font-weight:750;color:#244e40}.report-page .statistics-extremes td{font-weight:750}

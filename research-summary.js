@@ -1,14 +1,22 @@
-import { formatNumber, newestFirst } from './format.js?v=20261130-unified';
+import { formatNumber, newestFirst } from './format.js?v=20261130-refinements';
+import { epsProgress } from './research.js?v=20261130-refinements';
 const fmt = (n, digits = 2) => formatNumber(n, digits, '未取得');
 const pct = n => Number.isFinite(n) ? `${n >= 0 ? '+' : ''}${fmt(n * 100)}%` : '未取得';
-const flow = n => !Number.isFinite(n) ? '資料不足' : n > 0 ? `買超 ${fmt(n, 3)} 張` : n < 0 ? `賣超 ${fmt(-n, 3)} 張` : '買賣超 0 張';
+const flow = n => !Number.isFinite(n) ? '資料不足' : n > 0 ? `買超 ${fmt(n, 0)} 張` : n < 0 ? `賣超 ${fmt(-n, 0)} 張` : '買賣超 0 張';
+export function epsProgressText(progress) {
+  const p = progress, prefix = `${p.year} 年全年預估 EPS ${fmt(p.target)} 元`;
+  if (p.reason) return `${prefix}；${p.reason}。`;
+  if (p.remainingQuarters === 0) return `${prefix}；全年已公告 EPS ${fmt(p.ytdEPS)} 元，${p.gap <= 0 ? '已達目標' : `距目標仍差 ${fmt(p.gap)} 元，四季皆已公告`}。`;
+  return `${prefix}；前 ${p.quarters} 季累計 EPS ${fmt(p.ytdEPS)} 元，${p.neededEPS === 0 ? `已達目標，剩餘 ${p.remainingQuarters} 季` : `剩餘 ${p.remainingQuarters} 季合計仍需 EPS ${fmt(p.neededEPS)} 元（平均每季 ${fmt(p.perQuarter)} 元）`}。`;
+}
 export function researchSummary(snapshot, result, research, settings = {}) {
   const t = research.technical, c = research.chips, f = research.fundamental;
   const fundamental = [
     `高低 PE 均值之平均價 ${fmt(result.summary.meanPE)} 倍；五年有效高／低PE均值 ${fmt(result.summary.avgH)}／${fmt(result.summary.avgL)} 倍。`,
-    `${f.month || '最近月份'} 月營收 ${Number.isFinite(f.monthlyRevenue) ? fmt(f.monthlyRevenue / 1e8) + ' 億元' : '未取得'}，月增 ${pct(f.revenueMoM)}，年增 ${pct(f.revenueYoY)}。`,
+    `${f.month || '最近月份'} 月營收 ${Number.isFinite(f.monthlyRevenue) ? fmt(f.monthlyRevenue / 1e8) + ' 億元' : '未取得'}，月增 ${pct(f.revenueMoM)}，年增 ${pct(f.revenueYoY)}。${(f.revenueRecords?.get(f.month) || '').replace('創歷史新高',`創歷史新高（${f.revenueHistoryFrom}起）`)}`,
     `${f.quarter || '最近一季'} 單季營收 ${Number.isFinite(f.revenueQuarter) ? fmt(f.revenueQuarter / 1e8) + ' 億元' : '未取得'}，年增 ${pct(f.revenueQuarterYoY)}。`,
     `單季EPS ${fmt(f.eps)} 元；${f.quarter ? Number(f.quarter.slice(0,4)) - 1911 + '年' : '當年'}前 ${f.ytdQuarters || '—'} 季累計EPS ${fmt(f.ytdEPS)} 元，近四季EPS ${fmt(f.ttmEPS)} 元。`,
+    epsProgressText(epsProgress(snapshot, research, settings)),
     `毛利率 ${pct(f.grossMargin)}，營業利益率 ${pct(f.operatingMargin)}，淨利率 ${pct(f.netMargin)}。`,
   ];
   if (Number.isFinite(f.revenueYoY) && Number.isFinite(f.revenueQuarterYoY)) fundamental.push(f.revenueYoY > 0 && f.revenueQuarterYoY > 0 ? '最近月營收與單季營收均較去年同期成長；未據此保證未來EPS。' : f.revenueYoY < 0 && f.revenueQuarterYoY < 0 ? '最近月營收與單季營收均較去年同期減少。' : '最近月營收與單季營收的年增方向不一致，需分開觀察。');

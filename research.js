@@ -1,5 +1,5 @@
-import { analyze, historicalPE, mean, multiValuation, number } from './analysis.js?v=20261130-unified';
-import { formatNumber } from './format.js?v=20261130-unified';
+import { analyze, historicalPE, mean, multiValuation, number } from './analysis.js?v=20261130-refinements';
+import { formatNumber } from './format.js?v=20261130-refinements';
 
 export const RESEARCH_SOURCES = {
   recentPrices: 'TaiwanStockPrice', institutions: 'TaiwanStockInstitutionalInvestorsBuySell',
@@ -21,13 +21,16 @@ export function smileValuation(inputs, summary, settings = {}) {
     if (!errors.length) { levels = history.levels.map(r => r.pe); low = levels[0]; center = levels[5]; high = levels[10]; }
   }
   const validScenario = errors.length === 0;
-  const rows = levels.map((pe, i) => ({
+  const rawRows = levels.map((pe, i) => ({
     pe, offset: source === 'history' ? i - 5 : null, rawPE: source === 'history' ? history.levels[i].raw : pe,
     zone: i === 0 ? '低 PE' : i === levels.length - 1 ? '高 PE' : (source === 'history' ? i === 5 : pe === center) ? '預期 PE' : (source === 'history' ? i < 5 : pe < center) ? '低 PE 區間' : '高 PE 區間',
     representative: i === 0 || i === levels.length - 1 || (source === 'history' ? i === steps : pe === center),
     results: base.forecasts.map(f => { const price = validScenario && f.valid ? pe * f.eps : null; return { year: f.year, price, change: Number.isFinite(price) && base.currentValid ? (price - base.current) / base.current : null }; }),
   }));
-  return { ...base, source, steps, low, high, center, middle, step: source === 'history' ? history.step : base.inputs.scenario.step, rawLow: history.low, rawHigh: history.high, centerIndex: source === 'history' ? 5 : levels.indexOf(center), errors, validScenario, rows, representatives: [low, center, high].filter(Number.isFinite), inputs: { ...base.inputs, scenario: { ...base.inputs.scenario, center, levels } } };
+  const unique = new Map();
+  for (const row of rawRows) if (!unique.has(row.pe) || row.offset === 0) unique.set(row.pe, row);
+  const rows = [...unique.values()].map(row => ({ ...row, representative: [low, center, high].includes(row.pe), zone: row.pe === center ? '預期 PE' : row.pe === low ? '低 PE' : row.pe === high ? '高 PE' : row.pe < center ? '低 PE 區間' : '高 PE 區間' }));
+  return { ...base, source, steps, low, high, center, middle, step: source === 'history' ? history.step : base.inputs.scenario.step, rawLow: history.low, rawHigh: history.high, centerIndex: rows.findIndex(r => r.pe === center), errors, validScenario, rows, rawRows, representatives: [...new Set([low, center, high].filter(Number.isFinite))], inputs: { ...base.inputs, scenario: { ...base.inputs.scenario, center, levels: rows.map(r => r.pe) } } };
 }
 export function smileBands(model) {
   const rows = model.rows.filter(r => Number.isFinite(r.pe));
@@ -35,6 +38,37 @@ export function smileBands(model) {
     const index = i === 0 ? rows.length - 1 : i === 2 ? 0 : model.centerIndex;
     return { label: ['高 PE', '預期', '低 PE'][i], pe, from: rows[Math.max(0, index - 1)]?.pe ?? null, to: rows[Math.min(rows.length - 1, index + 1)]?.pe ?? null };
   });
+}
+export const REVENUE_HISTORY_START = '2002-02-01';
+export function revenueRecords(revenue, fullHistory = false) {
+  let highest = -Infinity, previousMonth = null, continuous = true;
+  const byYear = new Map(), records = new Map();
+  for (const row of [...revenue].sort((a,b) => Number(a.revenue_year)-Number(b.revenue_year) || Number(a.revenue_month)-Number(b.revenue_month))) {
+    const year = Number(row.revenue_year), month = Number(row.revenue_month), value = number(row.revenue), serial = year * 12 + month;
+    if (!Number.isFinite(value) || value < 0) continue;
+    if (previousMonth !== null && serial !== previousMonth + 1) continuous = false;
+    const earlier = byYear.get(year) || [];
+    const annual = month > 1 && earlier.length === month - 1 && value > Math.max(...earlier);
+    const historical = fullHistory && continuous && highest > -Infinity && value > highest;
+    const label = [annual ? '創當年新高' : '', historical ? '創歷史新高' : ''].filter(Boolean).join('、');
+    records.set(`${year}-${String(month).padStart(2,'0')}`, label);
+    earlier.push(value); byYear.set(year, earlier); highest = Math.max(highest,value); previousMonth = serial;
+  }
+  return records;
+}
+export function epsProgress(snapshot, research, settings = {}) {
+  const year = number(settings.annualEPSYear) ?? Number(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric'}).format(new Date())) - 1911;
+  const matches = (snapshot.inputs?.forecasts || []).filter(f => number(f.year) === year);
+  const target = number(settings.annualEPS) ?? (matches.length === 1 ? number(matches[0].eps) : null);
+  const financials = research.fundamental.financials.filter(r => r.type === 'EPS' && Number(r.date.slice(0,4)) === year + 1911);
+  const quarters = financials.length ? Math.max(...financials.map(r => Number(r.date.slice(5,7)) / 3)) : 0;
+  const complete = quarters > 0 && financials.length === quarters && Array.from({length:quarters},(_,i)=>i+1).every(q=>financials.some(r=>Number(r.date.slice(5,7))/3===q));
+  const ytdEPS = complete ? financials.reduce((sum,r)=>sum + number(r.value),0) : null;
+  const remainingQuarters = complete ? 4 - quarters : null;
+  const reason = !(target > 0) ? '請輸入全年預估 EPS' : !complete ? '該年度已公告 EPS 不完整，暫不計算差額' : '';
+  const gap = !reason ? target - ytdEPS : null;
+  const neededEPS = Number.isFinite(gap) ? Math.max(0, gap) : null;
+  return {year,target,quarters,ytdEPS,remainingQuarters,neededEPS,gap,perQuarter:remainingQuarters > 0 && Number.isFinite(neededEPS) ? neededEPS / remainingQuarters : null,reason};
 }
 const dateOK = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 const ratio = (a, b) => Number.isFinite(a) && Number.isFinite(b) && b > 0 ? a / b : null;
@@ -122,6 +156,8 @@ export function analyzeResearch(snapshot, original, bundle = {}) {
   const yearAgoMonth = month ? revenueMap.get(`${monthYear - 1}-${monthNumber}`) : null;
   const yearTotal = year => { if (!monthNumber) return null; const values = Array.from({ length: monthNumber }, (_, i) => revenueMap.get(`${year}-${i + 1}`)); return values.every(Number.isFinite) ? values.reduce((a, b) => a + b, 0) : null; };
   const fundamental = { quarter, eps: get('EPS'), previousEPS: get('EPS', previousQuarterYear), ttmEPS, revenueQuarter: get('Revenue'), revenueQuarterYoY: growth(get('Revenue'), get('Revenue', previousQuarterYear)), grossMargin: ratio(get('GrossProfit'), get('Revenue')), operatingMargin: ratio(get('OperatingIncome'), get('Revenue')), netMargin: ratio(get('IncomeAfterTaxes'), get('Revenue')), month: month ? `${monthYear}-${String(monthNumber).padStart(2, '0')}` : '', monthlyRevenue: number(month?.revenue), revenueMoM: growth(number(month?.revenue), previousMonth), revenueYoY: growth(number(month?.revenue), yearAgoMonth), ytdRevenue: yearTotal(monthYear), ytdYoY: growth(yearTotal(monthYear), yearTotal(monthYear - 1)), financials, revenue };
+  fundamental.revenueRecords = revenueRecords(revenue, bundle.revenueHistoryComplete === true && !audit.some(a => a.source === '月營收' && a.reason !== '重複紀錄已排除'));
+  fundamental.revenueHistoryFrom = revenue.length ? `${revenue[0].revenue_year}-${String(revenue[0].revenue_month).padStart(2,'0')}` : '';
   fundamental.ytdEPS = ytdEPS;
   fundamental.ytdQuarters = currentYearQuarters.length;
   fundamental.summary = [
@@ -156,9 +192,9 @@ export async function loadResearch(snapshot, request, signal) {
     if (responses.every(r => r.status === 'rejected')) throw new Error(newsFailures.join('；'));
     return responses.flatMap(r => r.status === 'fulfilled' ? r.value : []);
   };
-  const results = await Promise.allSettled(specs.map(([key, dataset]) => key === 'news' ? getNews() : request(dataset, key === 'benchmark' ? '0050' : snapshot.stock.id, from(key === 'financials' ? 1100 : key === 'revenue' ? 800 : key === 'institutions' || key === 'margin' ? 100 : 400), signal)));
+  const results = await Promise.allSettled(specs.map(([key, dataset]) => key === 'news' ? getNews() : request(dataset, key === 'benchmark' ? '0050' : snapshot.stock.id, key === 'revenue' ? REVENUE_HISTORY_START : from(key === 'financials' ? 1100 : key === 'institutions' || key === 'margin' ? 100 : 400), signal)));
   const raw = {}, statuses = {};
   results.forEach((r, i) => { const key = specs[i][0]; if (r.status === 'fulfilled') { raw[key] = r.value; statuses[key] = { state: r.value.length ? '已取得' : '無資料' }; } else { statuses[key] = { state: '未取得', error: r.reason?.message || '連線失敗' }; } });
   if (statuses.news?.state !== '未取得') statuses.news = { ...statuses.news, state: newsFailures.length ? '部分取得' : statuses.news.state, error: `${newsDates.at(-1)}–${newsDates[0]}（逐日查詢）；${newsFailures.join('；')}` };
-  return { fetchedAt, raw, statuses, newsDates };
+  return { fetchedAt, raw, statuses, newsDates, revenueHistoryComplete: statuses.revenue?.state === '已取得' };
 }

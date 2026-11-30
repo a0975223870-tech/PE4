@@ -1,8 +1,8 @@
-import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261130-unified';
-import { analyzeResearch, smileValuation } from './research.js?v=20261130-unified';
-import { researchSheets } from './excel-research.js?v=20261130-unified';
-import { chartFiles, chartTypes } from './excel-chart.js?v=20261130-unified';
-import { financialTextRuns, newestFirst } from './format.js?v=20261130-unified';
+import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261130-refinements';
+import { analyzeResearch, smileValuation } from './research.js?v=20261130-refinements';
+import { researchSheets } from './excel-research.js?v=20261130-refinements';
+import { chartFiles, chartTypes } from './excel-chart.js?v=20261130-refinements';
+import { financialTextRuns, newestFirst } from './format.js?v=20261130-refinements';
 const encoder = new TextEncoder();
 const xml = value => String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const col = index => { let n = index + 1, out = ''; while (n) { n--; out = String.fromCharCode(65 + n % 26) + out; n = Math.floor(n / 26); } return out; };
@@ -61,7 +61,7 @@ const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleShe
 <fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF126B58"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFCC66"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
 <cellXfs count="25"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
-${gridStyle(0, 4, 0, 0)}${gridStyle(0, 3, 3)}${gridStyle()}${gridStyle(164, 3, 0, 1, 'right')}${gridStyle(166)}${gridStyle(164, 5)}${gridStyle(0, 6, 0, 0, 'left', true)}${gridStyle(0, 3, 4)}${gridStyle()}${gridStyle(167)}${gridStyle(164)}${gridStyle(0, 3, 4)}${gridStyle(164)}${gridStyle(165)}${gridStyle(0, 3, 0, 1, 'center', true)}${gridStyle(0, 3, 0, 1, 'left', true)}${gridStyle(0, 3, 3, 1, 'center', true)}${gridStyle(0, 7, 0, 0, 'center', true)}${gridStyle(0, 8, 0, 0, 'center', true)}${gridStyle(169, 3, 0, 1, 'right')}
+${gridStyle(0, 4, 0, 0)}${gridStyle(0, 3, 3)}${gridStyle()}${gridStyle(164, 3, 0, 1, 'right')}${gridStyle(166)}${gridStyle(164, 5)}${gridStyle(0, 6, 0, 0, 'left', true)}${gridStyle(0, 3, 4)}${gridStyle()}${gridStyle(167)}${gridStyle(164)}${gridStyle(0, 3, 4)}${gridStyle(164)}${gridStyle(165)}${gridStyle(0, 3, 0, 1, 'center', true)}${gridStyle(0, 3, 0, 1, 'left', true)}${gridStyle(0, 3, 3, 1, 'center', true)}${gridStyle(0, 7, 0, 0, 'center', true)}${gridStyle(0, 8, 0, 0, 'center', true)}${gridStyle(170, 3, 0, 1, 'right')}
 </cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="3"><dxf><numFmt numFmtId="168" formatCode="#,##0;[Red]-#,##0;0"/></dxf><dxf><numFmt numFmtId="170" formatCode="[Red]#,##0;[Color10]-#,##0;0"/></dxf><dxf><numFmt numFmtId="167" formatCode="0%;[Red]-0%;0%"/></dxf></dxfs></styleSheet>`;
 const crcTable = Array.from({ length: 256 }, (_, i) => { let n = i; for (let j = 0; j < 8; j++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 function crc32(bytes) { let crc = 0xFFFFFFFF; for (const b of bytes) crc = crcTable[(crc ^ b) & 255] ^ (crc >>> 8); return (crc ^ 0xFFFFFFFF) >>> 0; }
@@ -138,7 +138,7 @@ function statisticsSheet(title, stamp, result, v) {
   });
   const thirdTitle = Math.max(24, 13 + v.rows.length + 3);
   const dataRows = [13, 13, thirdTitle + 3];
-  const centerIndex = v.source === 'history' ? v.steps : v.rows.findIndex(r => r.pe === v.center);
+  const centerIndex = v.centerIndex;
   v.forecasts.forEach((f, j) => {
     const left = j === 1 ? 6 : 1, titleRow = j < 2 ? 10 : thirdTitle, dataRow = dataRows[j];
     rectangle(titleRow, left, v.rows.length + 3, 4);
@@ -150,11 +150,12 @@ function statisticsSheet(title, stamp, result, v) {
       const row = dataRow + i, peRef = `${col(left)}${row}`, priceRef = `${col(left + 1)}${row}`, currentRef = `$${col(left - 1)}$${dataRow - 1}`;
       const target = r.results[j], usable = yearValid(f, v.forecasts) && v.validScenario;
       const isRepresentative = v.validScenario && r.representative;
-      const label = i === 0 ? '低PE' : i === v.rows.length - 1 ? '高PE' : '預期PE';
+      const label = r.pe === v.center ? '預期PE' : i === 0 ? '低PE' : i === v.rows.length - 1 ? '高PE' : r.zone;
       if (isRepresentative) put(row, left, styled(label, 12));
       const peStyle = v.source === 'history' ? 15 : 13;
-      const historyPE = i === 0 ? '$G$7' : i === 10 ? '$G$6' : `$G$8+$D$9*(${i - 5})`;
-      put(row, left + 1, j > 0 ? linked(`$B$${13 + i}`, r.pe, peStyle) : v.source === 'history' ? formula(`IF(COUNT($G$7,$G$8,$G$6,$D$9)=4,ROUNDUP(${historyPE},0),"")`, r.pe, peStyle, true) : styled(r.pe, peStyle));
+      const previous = `$B$${row - 1}`;
+      const historyPE = i === 0 ? 'ROUNDUP($G$7,0)' : `IF(AND(ISNUMBER(${previous}),${previous}<ROUNDUP($G$6,0)),IF($D$9<1,${previous}+1,ROUNDUP($G$8+$D$9*(${i - 5}),0)),"")`;
+      put(row, left + 1, j > 0 ? linked(`$B$${13 + i}`, r.pe, peStyle) : v.source === 'history' ? formula(`IF(COUNT($G$7,$G$8,$G$6,$D$9)=4,${historyPE},"")`, r.pe, peStyle, true) : styled(r.pe, peStyle));
       put(row, left + 2, usable ? formula(priceFormula(peRef, epsRefs[j]), target.price, 17, true) : styled(null, 17));
       put(row, left + 3, usable ? formula(returnFormula(priceRef, currentRef), target.change, 14, true) : styled(null, 14));
     });
@@ -167,14 +168,14 @@ function statisticsSheet(title, stamp, result, v) {
     put(row, 7, linked(eps, f.eps));
     put(row, 8, usable ? formula(`IF(AND(ISNUMBER($A$12),$A$12>0,ISNUMBER(${eps}),${eps}>0),$A$12/${eps},"")`, f.pe, 15, true) : styled(null, 15));
     const priceRef = `${i === 1 ? 'H' : 'C'}${dataRows[i] + centerIndex}`;
-    put(row, 9, usable && v.validScenario && centerIndex >= 0 ? linked(priceRef, v.rows[centerIndex].results[i].price, 17) : styled(null, 17));
+    put(row, 9, usable && v.validScenario && centerIndex >= 0 ? v.source === 'history' ? formula(priceFormula('$J$8',eps),v.rows[centerIndex].results[i].price,17,true) : linked(priceRef, v.rows[centerIndex].results[i].price, 17) : styled(null, 17));
   });
   const footer = Math.max(thirdTitle + 5, dataRows[2] + v.rows.length) + 2;
   const notes = [
     stamp,
     `均值僅採有效年度：EPS ${result.summary.epsYears} 年；全年行情 ${result.summary.priceYears} 年；PE ${result.summary.peYears} 年。缺值留白，未補 0。`,
     '股價／EPS 單位：元；PE：倍。I3／I5／I7 可調整預估 EPS，A12 為共同股價；左上情境表 PE 為各年度共用設定。',
-    v.source === 'history' ? '本表採五年有效PE高／低均值；預期PE＝高低PE均值之平均價。原始中心加減間距，上下各5檔共11檔，每檔完成後無條件進位；原始均值與間距不先進位。' : '本表採原自訂 PE，依倍數由低到高排列。原始試算假設保留於「評價試算」。',
+    v.source === 'history' ? '本表採五年有效PE高／低均值；預期PE＝高低PE均值之平均價。原始中心加減間距，上下各5檔先計算11檔，每檔完成後無條件進位，相同PE省略；原始均值與間距不先進位。' : '本表採原自訂 PE，依倍數由低到高排列。原始試算假設保留於「評價試算」。',
     '低PE在目前股價下一列，預期PE居中，高PE在最下方。黃色為代表值；未來數字為使用者假設，報酬只計價差。',
     METHODS,
     '12 個月行情僅為涵蓋範圍檢核，不保證每日完整。跨年未還原價格可能受公司行動影響。逐年註記與摘要請見「資料檢核」。',
