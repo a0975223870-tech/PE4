@@ -1,9 +1,9 @@
-import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261130-refinements';
-import { exportWorkbook } from './excel.js?v=20261130-refinements';
-import { createCalculator } from './calculator.js?v=20261130-refinements';
-import { createResearchControls } from './research-ui.js?v=20261130-refinements';
-import { formatNumber, newestFirst } from './format.js?v=20261130-refinements';
-import { reportMarkup } from './report.js?v=20261130-refinements';
+import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261130-report-sync';
+import { exportWorkbook } from './excel.js?v=20261130-report-sync';
+import { createCalculator } from './calculator.js?v=20261130-report-sync';
+import { createResearchControls } from './research-ui.js?v=20261130-report-sync';
+import { formatNumber, newestFirst } from './format.js?v=20261130-report-sync';
+import { reportMarkup } from './report.js?v=20261130-report-sync';
 import * as storage from './storage.js';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
@@ -39,7 +39,7 @@ const calculator = createCalculator({ getHistoryPE: () => analysis?.summary, onC
   }
   else inputTimer = setTimeout(() => { if (active === snapshot) persist(snapshot); }, 500);
 } });
-const researchControls = createResearchControls({ getSnapshot: () => active, getResult: () => analysis, request: fm, repaint: () => calculator.render() });
+const researchControls = createResearchControls({ getSnapshot: () => active, getResult: () => analysis, request: fm, repaint: () => { calculator.render(); if (document.body.dataset.view === 'report') renderFullReport(); } });
 const lastFullYear = taipeiYear() - 1;
 const phoneLayout = matchMedia('(max-width: 700px)');
 function positionStatistics() {
@@ -220,7 +220,7 @@ async function persist(snapshot) {
   try { await task; return true; } catch (e) { $('save-status').textContent = e.message; toast(e.message); return false; }
 }
 function syncInputs() { if (active) active.inputs = calculator.getInputs(); }
-function renderFullReport() { if (!active || !analysis) return; syncInputs(); $('report-document').innerHTML = reportMarkup(active, analysis); }
+function renderFullReport() { if (!active || !analysis) return; syncInputs(); $('report-document').innerHTML = reportMarkup(active, analysis, undefined, researchControls.getAnnualEPS()); }
 let titleBeforePrint;
 $('export-pdf').onclick = () => {
   if (!active) return;

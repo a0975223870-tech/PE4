@@ -1,5 +1,5 @@
-import { formatNumber, newestFirst } from './format.js?v=20261130-refinements';
-import { epsProgress } from './research.js?v=20261130-refinements';
+import { formatNumber, newestFirst } from './format.js?v=20261130-report-sync';
+import { epsProgress } from './research.js?v=20261130-report-sync';
 const fmt = (n, digits = 2) => formatNumber(n, digits, '未取得');
 const pct = n => Number.isFinite(n) ? `${n >= 0 ? '+' : ''}${fmt(n * 100)}%` : '未取得';
 const flow = n => !Number.isFinite(n) ? '資料不足' : n > 0 ? `買超 ${fmt(n, 0)} 張` : n < 0 ? `賣超 ${fmt(-n, 0)} 張` : '買賣超 0 張';

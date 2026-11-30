@@ -1,8 +1,8 @@
-import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261130-refinements';
-import { analyzeResearch, smileValuation } from './research.js?v=20261130-refinements';
-import { researchSheets } from './excel-research.js?v=20261130-refinements';
-import { chartFiles, chartTypes } from './excel-chart.js?v=20261130-refinements';
-import { financialTextRuns, newestFirst } from './format.js?v=20261130-refinements';
+import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261130-report-sync';
+import { analyzeResearch, smileValuation } from './research.js?v=20261130-report-sync';
+import { researchSheets } from './excel-research.js?v=20261130-report-sync';
+import { chartFiles, chartTypes } from './excel-chart.js?v=20261130-report-sync';
+import { financialTextRuns, newestFirst } from './format.js?v=20261130-report-sync';
 const encoder = new TextEncoder();
 const xml = value => String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const col = index => { let n = index + 1, out = ''; while (n) { n--; out = String.fromCharCode(65 + n % 26) + out; n = Math.floor(n / 26); } return out; };

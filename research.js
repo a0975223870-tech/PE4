@@ -1,5 +1,5 @@
-import { analyze, historicalPE, mean, multiValuation, number } from './analysis.js?v=20261130-refinements';
-import { formatNumber } from './format.js?v=20261130-refinements';
+import { analyze, historicalPE, mean, multiValuation, number } from './analysis.js?v=20261130-report-sync';
+import { formatNumber } from './format.js?v=20261130-report-sync';
 
 export const RESEARCH_SOURCES = {
   recentPrices: 'TaiwanStockPrice', institutions: 'TaiwanStockInstitutionalInvestorsBuySell',
@@ -56,10 +56,14 @@ export function revenueRecords(revenue, fullHistory = false) {
   }
   return records;
 }
-export function epsProgress(snapshot, research, settings = {}) {
+export function annualEPSAssumption(snapshot, settings = {}) {
   const year = number(settings.annualEPSYear) ?? Number(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric'}).format(new Date())) - 1911;
   const matches = (snapshot.inputs?.forecasts || []).filter(f => number(f.year) === year);
-  const target = number(settings.annualEPS) ?? (matches.length === 1 ? number(matches[0].eps) : null);
+  const eps = number(settings.annualEPS) ?? (matches.length === 1 ? number(matches[0].eps) : null);
+  return {year,eps};
+}
+export function epsProgress(snapshot, research, settings = {}) {
+  const {year,eps:target} = annualEPSAssumption(snapshot, settings);
   const financials = research.fundamental.financials.filter(r => r.type === 'EPS' && Number(r.date.slice(0,4)) === year + 1911);
   const quarters = financials.length ? Math.max(...financials.map(r => Number(r.date.slice(5,7)) / 3)) : 0;
   const complete = quarters > 0 && financials.length === quarters && Array.from({length:quarters},(_,i)=>i+1).every(q=>financials.some(r=>Number(r.date.slice(5,7))/3===q));

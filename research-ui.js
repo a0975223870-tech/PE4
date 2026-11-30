@@ -1,7 +1,7 @@
-import { analyzeResearch, loadResearch, smileValuation } from './research.js?v=20261130-refinements';
-import { number, taipeiYear } from './analysis.js?v=20261130-refinements';
-import { researchSummary } from './research-summary.js?v=20261130-refinements';
-import { financialTextRuns } from './format.js?v=20261130-refinements';
+import { analyzeResearch, loadResearch, smileValuation } from './research.js?v=20261130-report-sync';
+import { number, taipeiYear } from './analysis.js?v=20261130-report-sync';
+import { researchSummary } from './research-summary.js?v=20261130-report-sync';
+import { financialTextRuns } from './format.js?v=20261130-report-sync';
 const $ = id => document.getElementById(id);
 const fmt = n => Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—';
 export function researchSettings() {
@@ -83,5 +83,5 @@ export function createResearchControls({ getSnapshot, getResult, request, repain
     catch (e) { $('export-research-status').textContent = e.message; }
     finally { button.disabled = false; }
   };
-  return { prepare, render };
+  return { prepare, render, getAnnualEPS: () => ({annualEPS: number($('annual-eps-target').value), annualEPSYear: taipeiYear()-1911}) };
 }
