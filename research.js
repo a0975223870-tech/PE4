@@ -1,5 +1,5 @@
-import { analyze, historicalPE, mean, multiValuation, number } from './analysis.js?v=20261201-half-step';
-import { formatNumber } from './format.js?v=20261201-half-step';
+import { analyze, historicalPE, mean, multiValuation, number } from './analysis.js?v=20261201-full-range';
+import { formatNumber } from './format.js?v=20261201-full-range';
 
 export const RESEARCH_SOURCES = {
   recentPrices: 'TaiwanStockPrice', institutions: 'TaiwanStockInstitutionalInvestorsBuySell',
@@ -9,7 +9,7 @@ export const RESEARCH_SOURCES = {
 };
 export function smileValuation(inputs, summary, settings = {}) {
   const base = multiValuation(inputs), source = settings.source === 'custom' ? 'custom' : 'history';
-  const history = historicalPE(summary), steps = source === 'custom' ? base.inputs.scenario.steps : 5;
+  const history = historicalPE(summary), steps = source === 'custom' ? base.inputs.scenario.steps : history.steps ?? 5;
   const middle = history.middle;
   let low = null, center = null, high = null, levels = [], errors = [];
   if (source === 'custom') {
@@ -18,12 +18,12 @@ export function smileValuation(inputs, summary, settings = {}) {
     errors = [...base.errors];
   } else {
     if (!history.valid) errors.push('尚無足夠且通過檢核的歷史 PE，無法建立歷史微笑曲線。');
-    if (!errors.length) { levels = history.levels.map(r => r.pe); low = levels[0]; center = levels[5]; high = levels[10]; }
+    if (!errors.length) { levels = history.levels.map(r => r.pe); low = levels[0]; center = levels[steps]; high = levels.at(-1); }
   }
   const validScenario = errors.length === 0;
   const rawRows = levels.map((pe, i) => ({
-    pe, offset: source === 'history' ? i - 5 : null, rawPE: source === 'history' ? history.levels[i].raw : pe,
-    zone: i === 0 ? '低 PE' : i === levels.length - 1 ? '高 PE' : (source === 'history' ? i === 5 : pe === center) ? '預期 PE' : (source === 'history' ? i < 5 : pe < center) ? '低 PE 區間' : '高 PE 區間',
+    pe, offset: source === 'history' ? i - steps : null, rawPE: source === 'history' ? history.levels[i].raw : pe,
+    zone: i === 0 ? '低 PE' : i === levels.length - 1 ? '高 PE' : (source === 'history' ? i === steps : pe === center) ? '預期 PE' : (source === 'history' ? i < steps : pe < center) ? '低 PE 區間' : '高 PE 區間',
     representative: i === 0 || i === levels.length - 1 || (source === 'history' ? i === steps : pe === center),
     results: base.forecasts.map(f => { const price = validScenario && f.valid ? pe * f.eps : null; return { year: f.year, price, change: Number.isFinite(price) && base.currentValid ? (price - base.current) / base.current : null }; }),
   }));

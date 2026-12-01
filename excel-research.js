@@ -1,7 +1,7 @@
-import { API } from './analysis.js?v=20261201-half-step';
-import { epsProgress, smileBands } from './research.js?v=20261201-half-step';
-import { epsProgressText, researchSummary } from './research-summary.js?v=20261201-half-step';
-import { excelNumberText, formatNumber, newestFirst } from './format.js?v=20261201-half-step';
+import { API } from './analysis.js?v=20261201-full-range';
+import { epsProgress, smileBands } from './research.js?v=20261201-full-range';
+import { epsProgressText, researchSummary } from './research-summary.js?v=20261201-full-range';
+import { excelNumberText, formatNumber, newestFirst } from './format.js?v=20261201-full-range';
 
 export function researchSheets(snapshot, result, model, research, h, settings = {}) {
   const { formula, styled, linked, priceFormula, yearValid } = h;
@@ -146,17 +146,19 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
     const price = model.validScenario && forecast.valid ? band.pe * forecast.eps : null;
     const peText = num(band.pe), rangeText = `${num(band.from)}–${num(band.to)}`, priceText = `PE=${peText}，價格=${Number.isFinite(price) ? num(price) + '元' : '未設定有效EPS'}`;
     const mainLow=h.historyBounds.low, mainHigh=h.historyBounds.high, mainMiddle="'五年統計'!$G$8",mainStep="'五年統計'!$D$9";
-    const offset=band.label==='高 PE'?5:band.label==='低 PE'?-5:0;
-    const rawPE=n=>n===-5?mainLow:n===5?mainHigh:`${mainMiddle}+${mainStep}*(${n})`;
-    const historicalPE=`IF(COUNT(${mainLow},${mainHigh},${mainMiddle})=3,ROUNDUP(${rawPE(offset)},0),"")`;
-    const from = `IF(${mainStep}<1,MAX(ROUNDUP(${mainLow},0),B${r}-1),ROUNDUP(${rawPE(Math.max(-5,offset-1))},0))`;
-    const to = `IF(${mainStep}<1,MIN(ROUNDUP(${mainHigh},0),B${r}+1),ROUNDUP(${rawPE(Math.min(5,offset+1))},0))`;
+    const stepCount=h.historyBounds.steps;
+    const offset=band.label==='高 PE'?stepCount:band.label==='低 PE'?`-(${stepCount})`:'0';
+    const rawPE=n=>`${mainMiddle}+${mainStep}*(${n})`;
+    const representativePE=band.label==='高 PE'?mainHigh:band.label==='低 PE'?mainLow:mainMiddle;
+    const historicalPE=`IF(COUNT(${mainLow},${mainHigh},${mainMiddle})=3,ROUNDUP(${representativePE},0),"")`;
+    const from = band.label==='低 PE'?`ROUNDUP(${mainLow},0)`:`IF(${mainStep}<1,MAX(ROUNDUP(${mainLow},0),B${r}-1),ROUNDUP(${rawPE(`(${offset})-1`)},0))`;
+    const to = band.label==='高 PE'?`ROUNDUP(${mainHigh},0)`:`IF(${mainStep}<1,MIN(ROUNDUP(${mainHigh},0),B${r}+1),ROUNDUP(${rawPE(`(${offset})+1`)},0))`;
     row(smile, [band.label, model.validScenario ? model.source==='history'?formula(historicalPE,band.pe,15,true):linked(`'五年統計'!$B$${13 + index}`, band.pe, 15) : styled(null,15), model.validScenario && yearValid(forecast, model.forecasts) ? formula(priceFormula(`B${r}`, epsRef), price, 15, true) : styled(null,15), model.validScenario ? formula(model.source==='history'?`IF(ISNUMBER(B${r}),${excelNumberText(from)}&"–"&${excelNumberText(to)},"")`:`IF(COUNT(${lo},${hi})=2,${excelNumberText(lo)}&"–"&${excelNumberText(hi)},"")`, rangeText, 20, true) : styled('未取得'), formula(`"PE="&IF(ISNUMBER(B${r}),${excelNumberText(`B${r}`)},"未取得")&"，價格="&IF(ISNUMBER(C${r}),${excelNumberText(`C${r}`)}&"元","未設定有效EPS")`, priceText, 20, true)]);
     diagramRows.push(r);
   });
   wide(smile, `${forecast.year ?? '未填年度'}年EPS假設；上下各${model.steps}檔計算後相同PE省略。PE區間取代表值的相鄰檔位。`);
   wide(smile, `本次採${model.source === 'history' ? '歷史微笑曲線' : '原自訂PE情境'}；原自訂試算保留於「評價試算」。`);
-  if (model.source === 'history') wide(smile, `以五年高低PE均值計算中心與原始間距；間距大於4先減半一次，再上下各5檔計算11檔；無條件進位且相同PE省略後顯示${model.rows.length}檔。`);
+  if (model.source === 'history') wide(smile, `以五年高低PE均值計算中心與原始間距；間距大於4先減半一次，保留原本低／高端點並計算${model.rawRows.length}檔；無條件進位且相同PE省略後顯示${model.rows.length}檔。`);
   if (!model.validScenario) model.errors.forEach(error => wide(smile, error));
   row(smile, ['情境', 'PE（倍）', ...model.forecasts.map(p => `${p.year ?? '未填'}年價格（元）`)], 6);
   const firstData = smile.rows.length + 1;

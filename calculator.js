@@ -1,6 +1,6 @@
-import { generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261201-half-step';
-import { smileBands, smileValuation } from './research.js?v=20261201-half-step';
-import { formatNumber, newestFirst } from './format.js?v=20261201-half-step';
+import { generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261201-full-range';
+import { smileBands, smileValuation } from './research.js?v=20261201-full-range';
+import { formatNumber, newestFirst } from './format.js?v=20261201-full-range';
 const $ = id => document.getElementById(id);
 const fmt = formatNumber;
 const pct = n => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${fmt(n * 100, 1)}%` : '—';
@@ -62,7 +62,7 @@ export function createCalculator({ onChange, getHistoryPE }) {
     const diagrams = forecasts.map(f => {
     return `<section class="smile-year-result" data-smile-result-year="${f?.year || ''}"><h4>${yearLabel(f)}預估 · EPS ${fmt(f?.eps)} 元</h4><div class="smile-range-header">PE區間</div><div class="smile-diagram"><svg viewBox="0 0 640 350" preserveAspectRatio="none" role="img" aria-label="${yearLabel(f)}橘色U形估值示意"><path d="M150 15Q320 615 490 15" stroke="#fb702b" stroke-width="3" fill="none"/></svg>${smileBands(smile).map(b => `<div class="smile-band"><span class="smile-band-label">${b.label}</span><span class="smile-band-price"><strong>PE=${fmt(b.pe)}</strong><span class="smile-price-caption">${f?.valid ? `價格=${fmt(b.pe * f.eps)}元` : '價格待有效EPS'}</span></span><span class="smile-band-range">${fmt(b.from)}–${fmt(b.to)}</span></div>`).join('')}</div></section>`;
     }).join('');
-    $('smile-chart').innerHTML = `${diagrams}<p class="smile-chart-caption">${smile.source === 'history' ? '預期PE＝高低 PE 均值之平均價進位；原始間距＝五年高低PE均值差÷10，大於4時減半一次，再由中心上下各五檔試算，最後無條件進位。' : '採用原自訂PE情境。'}相同PE省略後共${smile.rows.length}檔。PE區間取代表值相鄰檔位；曲線為估值分層示意，非等比例價格或走勢。</p>`;
+    $('smile-chart').innerHTML = `${diagrams}<p class="smile-chart-caption">${smile.source === 'history' ? '預期PE＝高低 PE 均值之平均價進位；原始間距＝五年高低PE均值差÷10，大於4時減半一次並增加檔數，完整涵蓋低／高PE均值，最後無條件進位。' : '採用原自訂PE情境。'}相同PE省略後共${smile.rows.length}檔。PE區間取代表值相鄰檔位；曲線為估值分層示意，非等比例價格或走勢。</p>`;
   }
   function changed(event) {
     const el = event.target;
