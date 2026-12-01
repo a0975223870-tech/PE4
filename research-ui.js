@@ -1,7 +1,7 @@
-import { analyzeResearch, loadResearch, smileValuation } from './research.js?v=20261130-report-sync';
-import { number, taipeiYear } from './analysis.js?v=20261130-report-sync';
-import { researchSummary } from './research-summary.js?v=20261130-report-sync';
-import { financialTextRuns } from './format.js?v=20261130-report-sync';
+import { analyzeResearch, loadResearch, smileValuation } from './research.js?v=20261201-half-step';
+import { number, taipeiYear } from './analysis.js?v=20261201-half-step';
+import { researchSummary } from './research-summary.js?v=20261201-half-step';
+import { financialTextRuns } from './format.js?v=20261201-half-step';
 const $ = id => document.getElementById(id);
 const fmt = n => Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—';
 export function researchSettings() {
@@ -38,7 +38,7 @@ export function createResearchControls({ getSnapshot, getResult, request, repain
     }
     try {
       const model = smileValuation(snapshot.inputs, result.summary, researchSettings());
-      $('export-pe-summary').textContent = model.validScenario ? `低PE ${fmt(model.low)} → 預期PE ${fmt(model.center)} → 高PE ${fmt(model.high)} 倍，共${model.rows.length}檔。${model.source === "history" ? `原始中心 ${fmt(model.middle)} 倍、間距 ${fmt(model.step)} 倍；各檔完成後無條件進位。` : ""}` : model.errors.join(' ');
+      $('export-pe-summary').textContent = model.validScenario ? `低PE ${fmt(model.low)} → 預期PE ${fmt(model.center)} → 高PE ${fmt(model.high)} 倍，共${model.rows.length}檔。${model.source === "history" ? `原始中心 ${fmt(model.middle)} 倍、間距 ${fmt(model.step)} 倍${model.stepAdjusted ? `（原始 ${fmt(model.rawStep)} 倍，已減半一次）` : ''}；各檔完成後無條件進位。` : ""}` : model.errors.join(' ');
     } catch (e) { $('export-pe-summary').textContent = e.message; }
     if (prepared.has(visibleKey)) { try { showPreview(snapshot, result, prepared.get(visibleKey), researchSettings()); } catch { /* The input validation message remains visible. */ } }
   }

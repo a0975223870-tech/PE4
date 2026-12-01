@@ -1,9 +1,9 @@
-import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261130-report-sync';
-import { exportWorkbook } from './excel.js?v=20261130-report-sync';
-import { createCalculator } from './calculator.js?v=20261130-report-sync';
-import { createResearchControls } from './research-ui.js?v=20261130-report-sync';
-import { formatNumber, newestFirst } from './format.js?v=20261130-report-sync';
-import { reportMarkup } from './report.js?v=20261130-report-sync';
+import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261201-half-step';
+import { exportWorkbook } from './excel.js?v=20261201-half-step';
+import { createCalculator } from './calculator.js?v=20261201-half-step';
+import { createResearchControls } from './research-ui.js?v=20261201-half-step';
+import { formatNumber, newestFirst } from './format.js?v=20261201-half-step';
+import { reportMarkup } from './report.js?v=20261201-half-step';
 import * as storage from './storage.js';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');

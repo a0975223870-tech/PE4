@@ -1,7 +1,7 @@
-import { API } from './analysis.js?v=20261130-report-sync';
-import { epsProgress, smileBands } from './research.js?v=20261130-report-sync';
-import { epsProgressText, researchSummary } from './research-summary.js?v=20261130-report-sync';
-import { excelNumberText, formatNumber, newestFirst } from './format.js?v=20261130-report-sync';
+import { API } from './analysis.js?v=20261201-half-step';
+import { epsProgress, smileBands } from './research.js?v=20261201-half-step';
+import { epsProgressText, researchSummary } from './research-summary.js?v=20261201-half-step';
+import { excelNumberText, formatNumber, newestFirst } from './format.js?v=20261201-half-step';
 
 export function researchSheets(snapshot, result, model, research, h, settings = {}) {
   const { formula, styled, linked, priceFormula, yearValid } = h;
@@ -145,7 +145,7 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
     const r = smile.rows.length + 1, lo = `'五年統計'!$B$${13 + Math.max(0, index - 1)}`, hi = `'五年統計'!$B$${13 + Math.min(model.rows.length - 1, index + 1)}`;
     const price = model.validScenario && forecast.valid ? band.pe * forecast.eps : null;
     const peText = num(band.pe), rangeText = `${num(band.from)}–${num(band.to)}`, priceText = `PE=${peText}，價格=${Number.isFinite(price) ? num(price) + '元' : '未設定有效EPS'}`;
-    const mainLow="'五年統計'!$G$7", mainHigh="'五年統計'!$G$6", mainMiddle="'五年統計'!$G$8",mainStep="'五年統計'!$D$9";
+    const mainLow=h.historyBounds.low, mainHigh=h.historyBounds.high, mainMiddle="'五年統計'!$G$8",mainStep="'五年統計'!$D$9";
     const offset=band.label==='高 PE'?5:band.label==='低 PE'?-5:0;
     const rawPE=n=>n===-5?mainLow:n===5?mainHigh:`${mainMiddle}+${mainStep}*(${n})`;
     const historicalPE=`IF(COUNT(${mainLow},${mainHigh},${mainMiddle})=3,ROUNDUP(${rawPE(offset)},0),"")`;
@@ -156,7 +156,7 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
   });
   wide(smile, `${forecast.year ?? '未填年度'}年EPS假設；上下各${model.steps}檔計算後相同PE省略。PE區間取代表值的相鄰檔位。`);
   wide(smile, `本次採${model.source === 'history' ? '歷史微笑曲線' : '原自訂PE情境'}；原自訂試算保留於「評價試算」。`);
-  if (model.source === 'history') wide(smile, `以五年高低PE均值計算原始中心與間距，上下各5檔先計算11檔；無條件進位且相同PE省略後顯示${model.rows.length}檔。`);
+  if (model.source === 'history') wide(smile, `以五年高低PE均值計算中心與原始間距；間距大於4先減半一次，再上下各5檔計算11檔；無條件進位且相同PE省略後顯示${model.rows.length}檔。`);
   if (!model.validScenario) model.errors.forEach(error => wide(smile, error));
   row(smile, ['情境', 'PE（倍）', ...model.forecasts.map(p => `${p.year ?? '未填'}年價格（元）`)], 6);
   const firstData = smile.rows.length + 1;

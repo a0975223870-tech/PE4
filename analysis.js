@@ -1,4 +1,4 @@
-import { formatNumber } from './format.js?v=20261130-report-sync';
+import { formatNumber } from './format.js?v=20261201-half-step';
 export const API = 'https://api.finmindtrade.com/api/v4/data';
 export const PES = [10, 11, 13, 15, 17, 19, 21, 23, 25, 30];
 export const METHODS = '價格採 FinMind 未還原日行情；排除非正值、無成交、缺值、OHLC 矛盾與衝突重複資料。EPS 是原始單季（或半年）數值合計，非重編年報 EPS。全年資料不足、EPS 非正值或公司行動未驗證的年度不納入 PE 統計。';
@@ -19,13 +19,16 @@ export function historicalPE(summary) {
   const low = summary?.avgL, high = summary?.avgH;
   const valid = summary?.peYears > 0 && Number.isFinite(low) && Number.isFinite(high) && low > 0 && high >= low;
   if (!valid) return { valid: false, middle: null, step: null, low: null, high: null, levels: [] };
-  const middle = (high + low) / 2, step = (high - low) / 10;
+  const middle = (high + low) / 2, rawStep = (high - low) / 10;
+  const stepAdjusted = rawStep > 4, step = stepAdjusted ? rawStep / 2 : rawStep;
+  const scenarioLow = stepAdjusted ? middle - step * 5 : low;
+  const scenarioHigh = stepAdjusted ? middle + step * 5 : high;
   const levels = Array.from({ length: 11 }, (_, i) => {
     const offset = i - 5;
-    const raw = i === 0 ? low : i === 10 ? high : middle + step * offset;
+    const raw = i === 0 ? scenarioLow : i === 10 ? scenarioHigh : middle + step * offset;
     return { offset, raw, pe: Math.ceil(raw) };
   });
-  return { valid: true, middle, step, low, high, levels };
+  return { valid: true, middle, rawStep, stepAdjusted, step, low, high, scenarioLow, scenarioHigh, levels };
 }
 export function generatePEs({ center, step, steps }) {
   center = number(center); step = number(step); steps = number(steps);
