@@ -1,4 +1,4 @@
-import { formatNumber } from './format.js?v=20261202-research';
+import { formatNumber } from './format.js?v=20261203-default20';
 export const API = 'https://api.finmindtrade.com/api/v4/data';
 export const PES = [10, 11, 13, 15, 17, 19, 21, 23, 25, 30];
 export const METHODS = '價格採 FinMind 未還原日行情；排除非正值、無成交、缺值、OHLC 矛盾與衝突重複資料。EPS 是原始單季（或半年）數值合計，非重編年報 EPS。全年資料不足、EPS 非正值或公司行動未驗證的年度不納入 PE 統計。';
@@ -12,7 +12,7 @@ export const mean = values => { const a = values.filter(Number.isFinite); return
 const extreme = (values, fn) => { const a = values.filter(Number.isFinite); return a.length ? fn(...a) : null; };
 export const normalize = value => String(value).trim().normalize('NFKC').toUpperCase();
 export const taipeiYear = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Taipei', year: 'numeric' }).format(new Date()));
-export const DEFAULT_SCENARIO = Object.freeze({ center: 50, step: 5, steps: 3 });
+export const DEFAULT_SCENARIO = Object.freeze({ center: 20, step: 5, steps: 3 });
 // Historical estimates use unrounded five-year means. Round each completed
 // scenario independently; custom assumptions remain a separate saved model.
 export function historicalPE(summary) {

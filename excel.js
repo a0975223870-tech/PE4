@@ -1,8 +1,8 @@
-import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261202-research';
-import { analyzeResearch, smileValuation } from './research.js?v=20261202-research';
-import { researchSheets } from './excel-research.js?v=20261202-research';
-import { chartFiles, chartTypes } from './excel-chart.js?v=20261202-research';
-import { financialTextRuns, newestFirst } from './format.js?v=20261202-research';
+import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261203-default20';
+import { analyzeResearch, smileValuation } from './research.js?v=20261203-default20';
+import { researchSheets } from './excel-research.js?v=20261203-default20';
+import { chartFiles, chartTypes } from './excel-chart.js?v=20261203-default20';
+import { financialTextRuns, newestFirst } from './format.js?v=20261203-default20';
 const encoder = new TextEncoder();
 const xml = value => String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const col = index => { let n = index + 1, out = ''; while (n) { n--; out = String.fromCharCode(65 + n % 26) + out; n = Math.floor(n / 26); } return out; };

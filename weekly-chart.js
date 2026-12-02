@@ -1,5 +1,5 @@
-import {weeklyData,kdSettings} from './weekly.js?v=20261202-research';
-import {formatNumber} from './format.js?v=20261202-research';
+import {weeklyData,kdSettings} from './weekly.js?v=20261203-default20';
+import {formatNumber} from './format.js?v=20261203-default20';
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const fmt=v=>formatNumber(v,2);
 const W=1000,L=80,R=22,PW=W-L-R,PT=44,PB=296,KT=368,KB=470;

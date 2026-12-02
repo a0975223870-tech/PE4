@@ -1,5 +1,5 @@
-import {cloudConfig} from './cloud-config.js?v=20261202-research';
-import {createCloudStore} from './cloud-store.js?v=20261202-research';
+import {cloudConfig} from './cloud-config.js?v=20261203-default20';
+import {createCloudStore} from './cloud-store.js?v=20261203-default20';
 export async function createAccount({local,onChange,toast}) {
   const $=id=>document.getElementById(id);
   let client=null,user=null,store=null,scope='local',ready=false,recovery=false,previousOwner=null;
@@ -36,7 +36,7 @@ export async function createAccount({local,onChange,toast}) {
   if(configured){
     try{
       if(!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(cloudConfig.url))throw Error('獨立雲端專案網址尚未設定完成。');
-      const {createClient}=await import('./supabase-sdk.js?v=20261202-research');
+      const {createClient}=await import('./supabase-sdk.js?v=20261203-default20');
       client=createClient(cloudConfig.url,cloudConfig.publishableKey,{auth:{storageKey:'pe-lab-account-session-v1',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'pkce'}});
       client.auth.onAuthStateChange((event,session)=>applySession(session,event));
       const {data,error}=await client.auth.getSession();if(error)throw error;applySession(data.session,'INITIAL_SESSION');
