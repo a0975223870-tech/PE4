@@ -1,5 +1,5 @@
-import { analyze, historicalPE, mean, multiValuation, number } from './analysis.js?v=20261201-full-range';
-import { formatNumber } from './format.js?v=20261201-full-range';
+import { analyze, historicalPE, mean, multiValuation, number } from './analysis.js?v=20261202-research';
+import { formatNumber } from './format.js?v=20261202-research';
 
 export const RESEARCH_SOURCES = {
   recentPrices: 'TaiwanStockPrice', institutions: 'TaiwanStockInstitutionalInvestorsBuySell',

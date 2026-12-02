@@ -1,8 +1,8 @@
-import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261201-full-range';
-import { analyzeResearch, smileValuation } from './research.js?v=20261201-full-range';
-import { researchSheets } from './excel-research.js?v=20261201-full-range';
-import { chartFiles, chartTypes } from './excel-chart.js?v=20261201-full-range';
-import { financialTextRuns, newestFirst } from './format.js?v=20261201-full-range';
+import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261202-research';
+import { analyzeResearch, smileValuation } from './research.js?v=20261202-research';
+import { researchSheets } from './excel-research.js?v=20261202-research';
+import { chartFiles, chartTypes } from './excel-chart.js?v=20261202-research';
+import { financialTextRuns, newestFirst } from './format.js?v=20261202-research';
 const encoder = new TextEncoder();
 const xml = value => String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const col = index => { let n = index + 1, out = ''; while (n) { n--; out = String.fromCharCode(65 + n % 26) + out; n = Math.floor(n / 26); } return out; };
@@ -29,7 +29,7 @@ function integerRules(sheet) {
     const obj = value && typeof value === 'object' ? value : { value };
     let style = obj.style ?? (sheet.plain ? 0 : i === 0 ? 1 : i === (sheet.headerRow ?? 4) - 1 ? 3 : 0);
     if (!style && Number.isFinite(obj.value)) style = 2;
-    const group = [2,8,10,15,17].includes(style) ? '0:2:1' : style === 9 ? '0:1:1' : style === 24 ? '1:3:1' : [4,18].includes(style) ? '2:2:100' : null;
+    const group = [2,8,10,15,17].includes(style) ? '0:2:1' : [9,26,27,28].includes(style) ? '0:1:1' : style === 24 ? '1:3:1' : [4,18].includes(style) ? '2:2:100' : null;
     if (!group) return;
     if (!groups.has(group)) groups.set(group, new Map());
     const columns = groups.get(group); if (!columns.has(j)) columns.set(j, []); columns.get(j).push(i + 1);
@@ -56,13 +56,13 @@ function worksheet(sheet) {
 // Keep the original five styles stable for the source and audit worksheets.
 const gridStyle = (numFmtId = 0, fontId = 3, fillId = 0, borderId = 1, align = 'center', wrap = false) => `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="${align}" vertical="center"${wrap ? ' wrapText="1"' : ''}/></xf>`;
 const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="7"><numFmt numFmtId="164" formatCode="#,##0.##;[Red]-#,##0.##;0"/><numFmt numFmtId="165" formatCode="0.##%;[Red]-0.##%;0%"/><numFmt numFmtId="166" formatCode="0.#;[Red]-0.#;0"/><numFmt numFmtId="167" formatCode="0%;[Red]-0%;0%"/><numFmt numFmtId="168" formatCode="#,##0;[Red]-#,##0;0"/><numFmt numFmtId="169" formatCode="[Red]#,##0.###;[Color10]-#,##0.###;0"/><numFmt numFmtId="170" formatCode="[Red]#,##0;[Color10]-#,##0;0"/></numFmts>
+<numFmts count="8"><numFmt numFmtId="171" formatCode="#,##0.#;[Red]-#,##0.#;0"/><numFmt numFmtId="164" formatCode="#,##0.##;[Red]-#,##0.##;0"/><numFmt numFmtId="165" formatCode="0.##%;[Red]-0.##%;0%"/><numFmt numFmtId="166" formatCode="0.#;[Red]-0.#;0"/><numFmt numFmtId="167" formatCode="0%;[Red]-0%;0%"/><numFmt numFmtId="168" formatCode="#,##0;[Red]-#,##0;0"/><numFmt numFmtId="169" formatCode="[Red]#,##0.###;[Color10]-#,##0.###;0"/><numFmt numFmtId="170" formatCode="[Red]#,##0;[Color10]-#,##0;0"/></numFmts>
 <fonts count="9"><font><sz val="11"/><name val="Microsoft JhengHei"/></font><font><b/><sz val="18"/><color rgb="FF162A2A"/><name val="Microsoft JhengHei"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Microsoft JhengHei"/></font><font><sz val="12"/><name val="新細明體"/></font><font><b/><sz val="24"/><name val="標楷體"/></font><font><b/><sz val="12"/><color rgb="FFFF0000"/><name val="新細明體"/></font><font><sz val="10"/><color rgb="FF666666"/><name val="新細明體"/></font><font><sz val="14"/><name val="標楷體"/></font><font><b/><sz val="14"/><name val="標楷體"/></font></fonts>
 <fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF126B58"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFCC66"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="26"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<cellXfs count="29"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
 ${gridStyle(0, 4, 0, 0)}${gridStyle(0, 3, 3)}${gridStyle()}${gridStyle(164, 3, 0, 1, 'right')}${gridStyle(166)}${gridStyle(164, 5)}${gridStyle(0, 6, 0, 0, 'left', true)}${gridStyle(0, 3, 4)}${gridStyle()}${gridStyle(167)}${gridStyle(164)}${gridStyle(0, 3, 4)}${gridStyle(164)}${gridStyle(165)}${gridStyle(0, 3, 0, 1, 'center', true)}${gridStyle(0, 3, 0, 1, 'left', true)}${gridStyle(0, 3, 3, 1, 'center', true)}${gridStyle(0, 7, 0, 0, 'center', true)}${gridStyle(0, 8, 0, 0, 'center', true)}${gridStyle(170, 3, 0, 1, 'right')}
-<xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="3"><dxf><numFmt numFmtId="168" formatCode="#,##0;[Red]-#,##0;0"/></dxf><dxf><numFmt numFmtId="170" formatCode="[Red]#,##0;[Color10]-#,##0;0"/></dxf><dxf><numFmt numFmtId="167" formatCode="0%;[Red]-0%;0%"/></dxf></dxfs></styleSheet>`;
+<xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="171" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>${gridStyle(171,3,0,1,'right')}${gridStyle(171)}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="3"><dxf><numFmt numFmtId="168" formatCode="#,##0;[Red]-#,##0;0"/></dxf><dxf><numFmt numFmtId="170" formatCode="[Red]#,##0;[Color10]-#,##0;0"/></dxf><dxf><numFmt numFmtId="167" formatCode="0%;[Red]-0%;0%"/></dxf></dxfs></styleSheet>`;
 const crcTable = Array.from({ length: 256 }, (_, i) => { let n = i; for (let j = 0; j < 8; j++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 function crc32(bytes) { let crc = 0xFFFFFFFF; for (const b of bytes) crc = crcTable[(crc ^ b) & 255] ^ (crc >>> 8); return (crc ^ 0xFFFFFFFF) >>> 0; }
 // Standards-based ZIP (stored entries) keeps export fully local and works offline.
@@ -103,7 +103,7 @@ function statisticsSheet(title, stamp, result, v) {
   };
   put(1, 1, styled(title, 5));
   put(1, 9, styled('目前股價（元）'));
-  put(1, 10, linked('$A$12', v.current));
+  put(1, 10, linked('$A$12', v.current, 28));
   rectangle(2, 1, 6, 10);
   ['年度', ...result.rows.map(r => r.roc), '均值(5年)', 'Max/Min'].forEach((value, i) => put(2, i + 1, styled(value, 6)));
   const metrics = [
@@ -118,11 +118,11 @@ function statisticsSheet(title, stamp, result, v) {
     put(row, 1, styled(label));
     result.rows.forEach((r, i) => {
       const column = col(i + 1), priceRow = index === 3 ? 4 : 5;
-      put(row, i + 2, pe && r.eligible ? formula(`IF(AND(ISNUMBER(${column}3),${column}3>0,ISNUMBER(${column}${priceRow}),${column}${priceRow}>0),${column}${priceRow}/${column}3,"")`, r[key], 9, true) : styled(r[key], pe ? 9 : 8));
+      put(row, i + 2, pe && r.eligible ? formula(`IF(AND(ISNUMBER(${column}3),${column}3>0,ISNUMBER(${column}${priceRow}),${column}${priceRow}>0),${column}${priceRow}/${column}3,"")`, r[key], 9, true) : styled(r[key], pe ? 9 : index === 1 || index === 2 ? 27 : 8));
     });
     for (const [column, fn, summaryKey, filter] of [[7, meanFn, meanKey, meanFilter], [8, extremeFn, extremeKey, extremeFilter]]) {
       const refs = result.rows.flatMap((r, i) => filter(r) && Number.isFinite(r[key]) ? [`${col(i + 1)}${row}`] : []);
-      const style = pe && column === 7 ? 10 : 8;
+      const style = pe && column === 7 ? 10 : index === 1 || index === 2 ? 27 : 8;
       put(row, column, refs.length ? formula(`IF(COUNT(${refs.join(',')})>0,${fn}(${refs.join(',')}),"")`, result.summary[summaryKey], style, true) : styled(null, style));
     }
   });
@@ -152,7 +152,7 @@ function statisticsSheet(title, stamp, result, v) {
     merge(titleRow, left, left + 3, `操作策略：以${f.year ?? '未填年度'}年預估EPS計算`);
     rowHeights[titleRow] = 24;
     ['目前股價', 'PE', '價格', '報酬'].forEach((label, i) => put(titleRow + 1, left + i, styled(label, 6)));
-    put(dataRow - 1, left, j === 0 ? styled(v.current, 15) : linked('$A$12', v.current));
+    put(dataRow - 1, left, j === 0 ? styled(v.current, 28) : linked('$A$12', v.current, 28));
     v.rows.forEach((r, i) => {
       const row = dataRow + i, peRef = `${col(left)}${row}`, priceRef = `${col(left + 1)}${row}`, currentRef = `$${col(left - 1)}$${dataRow - 1}`;
       const target = r.results[j], usable = yearValid(f, v.forecasts) && v.validScenario;
@@ -164,7 +164,7 @@ function statisticsSheet(title, stamp, result, v) {
       const bounds = historyBounds(), nextPE = i === v.rawRows.length-1 ? bounds.high : `$G$8+$D$9*(${i}-${bounds.steps})`;
       const historyPE = i === 0 ? `ROUNDUP(${bounds.low},0)` : `IF(AND(ISNUMBER(${previous}),${previous}<ROUNDUP(${bounds.high},0)),IF($D$9<1,${previous}+1,ROUNDUP(${nextPE},0)),"")`;
       put(row, left + 1, j > 0 ? linked(`$B$${13 + i}`, r.pe, peStyle) : v.source === 'history' ? formula(`IF(COUNT($G$7,$G$8,$G$6,$D$9)=4,${historyPE},"")`, r.pe, peStyle, true) : styled(r.pe, peStyle));
-      put(row, left + 2, usable ? formula(priceFormula(peRef, epsRefs[j]), target.price, 17, true) : styled(null, 17));
+      put(row, left + 2, usable ? formula(priceFormula(peRef, epsRefs[j]), target.price, 28, true) : styled(null, 28));
       put(row, left + 3, usable ? formula(returnFormula(priceRef, currentRef), target.change, 14, true) : styled(null, 14));
     });
   });
@@ -176,7 +176,7 @@ function statisticsSheet(title, stamp, result, v) {
     put(row, 7, linked(eps, f.eps));
     put(row, 8, usable ? formula(`IF(AND(ISNUMBER($A$12),$A$12>0,ISNUMBER(${eps}),${eps}>0),$A$12/${eps},"")`, f.pe, 15, true) : styled(null, 15));
     const priceRef = `${i === 1 ? 'H' : 'C'}${dataRows[i] + centerIndex}`;
-    put(row, 9, usable && v.validScenario && centerIndex >= 0 ? v.source === 'history' ? formula(priceFormula('$J$8',eps),v.rows[centerIndex].results[i].price,17,true) : linked(priceRef, v.rows[centerIndex].results[i].price, 17) : styled(null, 17));
+    put(row, 9, usable && v.validScenario && centerIndex >= 0 ? v.source === 'history' ? formula(priceFormula('$J$8',eps),v.rows[centerIndex].results[i].price,28,true) : linked(priceRef, v.rows[centerIndex].results[i].price, 28) : styled(null, 28));
   });
   const footer = Math.max(thirdTitle + 5, dataRows[2] + v.rows.length) + 2;
   const notes = [
@@ -203,22 +203,22 @@ export function workbookSheets(snapshot, result, context = {}) {
   const v = multiValuation(snapshot.inputs), model = smileValuation(snapshot.inputs, result.summary, context.settings);
   const stats = statisticsSheet(title, stamp, result, model);
   const research = context.research || analyzeResearch(snapshot, result, context.bundle);
-  const estimates = [[`${title}｜原自訂多年評價試算`], ['保留原自訂 PE 假設；五年統計頁使用所選的匯出情境。價差不含股利、手續費與稅。'], [], ['目前股價（元）', linked("'五年統計'!$A$12", v.current, 2)], ['預期 PE（倍）', v.inputs.scenario.center], ['每階間距（倍）', v.inputs.scenario.step], ['上下各幾檔', v.inputs.scenario.steps], ['實際 PE 設定', v.inputs.scenario.levels.join(' / ')], [], ['情境 PE（倍）', ...v.forecasts.flatMap(f => [`${f.year || '未填年度'} 年情境價（元）`, `${f.year || '未填年度'} 年價差報酬`])]];
+  const estimates = [[`${title}｜原自訂多年評價試算`], ['保留原自訂 PE 假設；五年統計頁使用所選的匯出情境。價差不含股利、手續費與稅。'], [], ['目前股價（元）', linked("'五年統計'!$A$12", v.current, 26)], ['預期 PE（倍）', v.inputs.scenario.center], ['每階間距（倍）', v.inputs.scenario.step], ['上下各幾檔', v.inputs.scenario.steps], ['實際 PE 設定', v.inputs.scenario.levels.join(' / ')], [], ['情境 PE（倍）', ...v.forecasts.flatMap(f => [`${f.year || '未填年度'} 年情境價（元）`, `${f.year || '未填年度'} 年價差報酬`])]];
   v.rows.forEach((r, i) => {
     const row = 11 + i;
     estimates.push([r.pe, ...r.results.flatMap((target, j) => {
       const priceCol = col(1 + j * 2), usable = v.validScenario && yearValid(v.forecasts[j], v.forecasts);
-      return [usable ? formula(priceFormula(`A${row}`, `'五年統計'!$I$${3 + j * 2}`), target.price, 2, true) : null, usable ? formula(returnFormula(`${priceCol}${row}`, '$B$4'), target.change, 25, true) : null];
+      return [usable ? formula(priceFormula(`A${row}`, `'五年統計'!$I$${3 + j * 2}`), target.price, 26, true) : null, usable ? formula(returnFormula(`${priceCol}${row}`, '$B$4'), target.change, 25, true) : null];
     })]);
   });
   estimates.push([], ['情境設定檢核', v.errors.join('；') || '有效'], ['說明', '預期 PE 決定中心代表值；逐列情境 PE 以表中數值為準。']);
   const priceRows = [[`${title}｜原始行情`], [stamp], [`來源：${API}?dataset=TaiwanStockPrice&data_id=${snapshot.stock.id}&start_date=${snapshot.endYear - 4}-01-01`], ['日期', '股票代號', '開盤價', '最高價', '最低價', '收盤價', '成交股數', '檢核註記']];
-  for (const p of newestFirst(snapshot.raw.prices)) priceRows.push([p.date, p.stock_id, p.open, p.max, p.min, p.close, p.Trading_Volume, result.audit.filter(a => a.source === '股價' && a.date === p.date).map(a => a.reason).filter((x, i, a) => a.indexOf(x) === i).join('；')]);
+  for (const p of newestFirst(snapshot.raw.prices)) priceRows.push([p.date, p.stock_id, ...[p.open,p.max,p.min,p.close].map(n=>styled(n,26)), p.Trading_Volume, result.audit.filter(a => a.source === '股價' && a.date === p.date).map(a => a.reason).filter((x, i, a) => a.indexOf(x) === i).join('；')]);
   const eps = [[`${title}｜原始 EPS`], [stamp], [`來源：${API}?dataset=TaiwanStockFinancialStatements&data_id=${snapshot.stock.id}&start_date=${snapshot.endYear - 4}-01-01`], ['期末日期', '股票代號', '科目', '原始數值', '原始名稱']];
   newestFirst(snapshot.raw.financials.filter(x => x.type === 'EPS')).forEach(e => eps.push([e.date, e.stock_id, e.type, e.value, e.origin_name]));
   const audit = [[`${title}｜資料檢核與摘要`], [stamp], ['原始值可在原始行情與個股 JSON 檔案核對。'], ['資料來源', '日期', '股票代號', '排除原因']];
   newestFirst(result.audit).forEach(a => audit.push([a.source, a.date, a.stock_id, a.reason]));
-  audit.push([], ['研究摘要'], ...reportText(snapshot, result).split('\n').map(line => [line]), [], ['公司行動驗證', ...Object.entries(snapshot.checks).map(([k, v]) => `${k}: ${v ? '已讀取' : '未完成'}`)]);
+  audit.push([], ['研究摘要'], ...reportText(snapshot, result, {priceDigits:1}).split('\n').map(line => [line]), [], ['公司行動驗證', ...Object.entries(snapshot.checks).map(([k, v]) => `${k}: ${v ? '已讀取' : '未完成'}`)]);
   audit.push([], ['補充研究資料檢核', `擷取 ${research.fetchedAt}`], ['資料集', '取得狀態', '筆數', '最新資料日', '註記']);
   research.checks.forEach(c => audit.push([`${c.dataset} / ${c.key === 'benchmark' ? '0050' : snapshot.stock.id}`, c.state, c.count, c.latestDate, c.note]));
   newestFirst(research.audit).forEach(a => audit.push([a.source, a.date, a.raw?.stock_id || snapshot.stock.id, a.reason, JSON.stringify(a.raw || {})]));

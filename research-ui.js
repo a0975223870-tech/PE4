@@ -1,7 +1,7 @@
-import { analyzeResearch, loadResearch, smileValuation } from './research.js?v=20261201-full-range';
-import { number, taipeiYear } from './analysis.js?v=20261201-full-range';
-import { researchSummary } from './research-summary.js?v=20261201-full-range';
-import { financialTextRuns } from './format.js?v=20261201-full-range';
+import { analyzeResearch, loadResearch, smileValuation } from './research.js?v=20261202-research';
+import { number, taipeiYear } from './analysis.js?v=20261202-research';
+import { researchSummary } from './research-summary.js?v=20261202-research';
+import { financialTextRuns } from './format.js?v=20261202-research';
 const $ = id => document.getElementById(id);
 const fmt = n => Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—';
 export function researchSettings() {
@@ -21,7 +21,7 @@ export function createResearchControls({ getSnapshot, getResult, request, repain
   const prepared = new Map();
   const sessionNotes = new Map(), noteFields = ['smile-tolerance', 'annual-eps-target', 'theme-notes', 'theme-source', 'theme-date'];
   $('annual-eps-label').textContent = `${taipeiYear()-1911} 年全年預估 EPS（選填）`;
-  let visibleKey;
+  let visibleKey, generation=0;
   const key = s => `${s.stock.id}:${s.endYear}:${s.fetchedAt}`;
   const current = s => getSnapshot() && key(s) === key(getSnapshot());
   function render() {
@@ -64,11 +64,12 @@ export function createResearchControls({ getSnapshot, getResult, request, repain
     $('research-preview').hidden = false;
   }
   async function prepare(snapshot, result, force = false) {
-    const settings = researchSettings(), id = key(snapshot);
+    const settings = researchSettings(), id = key(snapshot), preparedGeneration=generation;
     const cached = cache.get(id);
     if (force || !cached || Date.now() - cached.started > 15 * 60 * 1000) cache.set(id, { started: Date.now(), promise: loadResearch(snapshot, request) });
     if (current(snapshot)) $('export-research-status').textContent = '正在取得短線行情、法人、融資融券、營收、財報與題材新聞…';
     const bundle = await cache.get(id).promise, research = analyzeResearch(snapshot, result, bundle);
+    if(preparedGeneration!==generation)throw new Error('儲存位置已變更，這次分析已停止。');
     prepared.set(id,research);
     if (current(snapshot)) {
       const missing = research.checks.filter(c => c.state !== '已取得');
@@ -85,5 +86,5 @@ export function createResearchControls({ getSnapshot, getResult, request, repain
     catch (e) { $('export-research-status').textContent = e.message; }
     finally { button.disabled = false; }
   };
-  return { prepare, render, getAnnualEPS: () => ({annualEPS: number($('annual-eps-target').value), annualEPSYear: taipeiYear()-1911}) };
+  return { clearSession(){generation++;cache.clear();prepared.clear();sessionNotes.clear();visibleKey=null;noteFields.forEach(id=>$(id).value='');$('research-preview').hidden=true;$('research-preview-body').replaceChildren();}, prepare, render, getAnnualEPS: () => ({annualEPS: number($('annual-eps-target').value), annualEPSYear: taipeiYear()-1911}) };
 }

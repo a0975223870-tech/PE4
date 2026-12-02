@@ -1,5 +1,5 @@
-import { formatNumber, newestFirst } from './format.js?v=20261201-full-range';
-import { epsProgress } from './research.js?v=20261201-full-range';
+import { formatNumber, newestFirst } from './format.js?v=20261202-research';
+import { epsProgress } from './research.js?v=20261202-research';
 const fmt = (n, digits = 2) => formatNumber(n, digits, '未取得');
 const pct = n => Number.isFinite(n) ? `${n >= 0 ? '+' : ''}${fmt(n * 100)}%` : '未取得';
 const flow = n => !Number.isFinite(n) ? '資料不足' : n > 0 ? `買超 ${fmt(n, 0)} 張` : n < 0 ? `賣超 ${fmt(-n, 0)} 張` : '買賣超 0 張';
@@ -11,6 +11,7 @@ export function epsProgressText(progress) {
 }
 export function researchSummary(snapshot, result, research, settings = {}) {
   const t = research.technical, c = research.chips, f = research.fundamental;
+  const price = value => fmt(value,settings.priceDigits ?? 2);
   const fundamental = [
     `高低 PE 均值之平均價 ${fmt(result.summary.meanPE)} 倍；五年有效高／低PE均值 ${fmt(result.summary.avgH)}／${fmt(result.summary.avgL)} 倍。`,
     `${f.month || '最近月份'} 月營收 ${Number.isFinite(f.monthlyRevenue) ? fmt(f.monthlyRevenue / 1e8) + ' 億元' : '未取得'}，月增 ${pct(f.revenueMoM)}，年增 ${pct(f.revenueYoY)}。${(f.revenueRecords?.get(f.month) || '').replace('創歷史新高',`創歷史新高（${f.revenueHistoryFrom}起）`)}`,
@@ -30,8 +31,8 @@ export function researchSummary(snapshot, result, research, settings = {}) {
   chips.push(`融資餘額 ${fmt(c.marginBalance)}、當日增減 ${fmt(c.marginChange)}；融券餘額 ${fmt(c.shortBalance)}、當日增減 ${fmt(c.shortChange)}（FinMind原始單位）。`);
   const position = (ma, name) => Number.isFinite(t.close) && Number.isFinite(ma) ? `${name}${t.close > ma ? '之上' : t.close < ma ? '之下' : '附近'}` : `${name}資料不足`;
   const technical = [
-    `行情截至 ${t.date || '未取得'}，收盤 ${fmt(t.close)} 元；盤勢判讀：${t.strength}。`,
-    `五日線 ${fmt(t.ma5)}、十日線 ${fmt(t.ma10)}、月線（20日）${fmt(t.ma20)}、季線（60日）${fmt(t.ma60)}、年線（240日）${fmt(t.ma240)} 元。`,
+    `行情截至 ${t.date || '未取得'}，收盤 ${price(t.close)} 元；盤勢判讀：${t.strength}。`,
+    `五日線 ${price(t.ma5)}、十日線 ${price(t.ma10)}、月線（20日）${price(t.ma20)}、季線（60日）${price(t.ma60)}、年線（240日）${price(t.ma240)} 元。`,
     `目前收盤位於${position(t.ma5, '五日線')}、${position(t.ma10, '十日線')}、${position(t.ma20, '月線')}、${position(t.ma60, '季線')}、${position(t.ma240, '年線')}。`,
     `近5日價差 ${pct(t.change5)}、近20日價差 ${pct(t.change20)}；最新量能為前20日均量 ${fmt(t.volumeRatio)} 倍。`,
     '採未還原日行情；均線與價差是初步規則判讀，非含息總報酬或未來走勢預測。',

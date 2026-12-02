@@ -1,6 +1,6 @@
-import { generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261201-full-range';
-import { smileBands, smileValuation } from './research.js?v=20261201-full-range';
-import { formatNumber, newestFirst } from './format.js?v=20261201-full-range';
+import { generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261202-research';
+import { smileBands, smileValuation } from './research.js?v=20261202-research';
+import { formatNumber, newestFirst } from './format.js?v=20261202-research';
 const $ = id => document.getElementById(id);
 const fmt = formatNumber;
 const pct = n => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${fmt(n * 100, 1)}%` : '—';

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#173c34"><meta name="description" content="本益比計算器：台股五年統計、多年 EPS 預估、自訂 PE 情境、Excel 與 PDF 總結報表。">
-  <title>本益比計算器｜PE Lab</title><link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./calculator.css?v=20261201-full-range"><link rel="stylesheet" href="./mobile.css?v=20261126-compact"><link rel="stylesheet" href="./research.css?v=20261201-full-range">
-</head>
+  <title>本益比計算器｜PE Lab</title><link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./calculator.css?v=20261202-research"><link rel="stylesheet" href="./mobile.css?v=20261126-compact"><link rel="stylesheet" href="./research.css?v=20261202-research"><link rel="stylesheet" href="./weekly.css?v=20261202-research">
+<link rel="stylesheet" href="./account.css?v=20261202-research"></head>
 <body>
   <a class="skip-link" href="#main">跳至主要內容</a>
   <aside class="sidebar">
@@ -20,7 +20,7 @@
     <div class="sidebar-bottom"><span class="local-badge">儲存在這台裝置</span><p>個股檔案可下載備份，<br>隨時匯入、接續研究。</p><button class="sidebar-settings" id="settings-button">⚙ 資料連線設定</button></div>
   </aside>
   <div class="workspace">
-    <header class="topbar"><div class="breadcrumb">研究工作台 <span>/</span> <strong id="breadcrumb-view">五年統計</strong></div><div class="topbar-meta"><span>FinMind 開放資料</span><a href="https://finmind.github.io/tutor/TaiwanMarket/Technical/" target="_blank" rel="noreferrer">資料說明</a></div></header>
+    <header class="topbar"><div class="breadcrumb">研究工作台 <span>/</span> <strong id="breadcrumb-view">五年統計</strong></div><div class="topbar-meta"><button class="button account-button" id="account-button" type="button">登入／註冊</button><span>FinMind 開放資料</span><a href="https://finmind.github.io/tutor/TaiwanMarket/Technical/" target="_blank" rel="noreferrer">資料說明</a></div></header>
     <main id="main" tabindex="-1">
       <section class="page-heading"><div><p class="eyebrow">A CLEARER VIEW OF VALUE</p><h1 id="page-title">用數據，找到估值的尺度。</h1><p id="page-description">從五年歷史到未來假設，把每一份研究好好留下。</p></div><span class="heading-mark" aria-hidden="true">PE<span>LAB</span></span></section>
       <section class="search-card" id="search-card" aria-label="個股查詢">
@@ -66,13 +66,13 @@
 
       <section id="view-report" class="view" hidden><div class="section-intro report-controls"><div><p class="eyebrow">RESEARCH SUMMARY</p><h2>把這次研究，整理成一份報表。</h2><p>同步整合五年統計、三組年度預估與自訂 PE 情境。</p></div><button type="button" id="export-pdf" class="button primary" disabled>匯出 PDF</button></div><div class="panel report-options"><label for="report-notes">報表備註（選填）</label><textarea id="report-notes" maxlength="600" rows="3" placeholder="可記下預估 EPS 與預期 PE 的依據，會一起放入報表。"></textarea><p>按「匯出 PDF」後，在瀏覽器列印視窗選擇「另存為 PDF」。報表使用 A4 版面，會自動隱藏操作介面。</p></div><div id="report-document"><div class="empty-library">先查詢或開啟個股，再產生總結報表。</div></div></section>
 
-      <section id="view-library" class="view" hidden><div class="section-intro"><div><p class="eyebrow">YOUR RESEARCH LIBRARY</p><h2>每一次研究，都有跡可循。</h2><p>成功查詢後自動儲存；同一個股與截止年度會更新為最新一份。</p></div><button class="button primary" id="import-button">匯入個股檔案</button></div><div class="library-notice"><span>▤</span><p>資料保存在目前瀏覽器，不會自動同步至其他裝置。下載個股 JSON 檔即可備份或換機；清除瀏覽器資料會一併移除這裡的紀錄。</p></div><label class="library-filter">篩選已存個股<input type="search" id="library-filter" placeholder="股票代號或名稱"></label><div id="library-list" class="library-grid"></div></section>
+      <section id="view-library" class="view" hidden><div class="section-intro"><div><p class="eyebrow">YOUR RESEARCH LIBRARY</p><h2>每一次研究，都有跡可循。</h2><p>成功查詢後自動儲存；同一個股與截止年度會更新為最新一份。</p></div><button class="button primary" id="import-button">匯入個股檔案</button></div><div class="account-tools"><label>個股儲存位置<select id="library-scope"><option value="local">這台裝置</option><option value="cloud" id="library-cloud-option" disabled>登入帳號</option></select></label><button class="button" id="copy-to-account" type="button" hidden>複製目前個股到帳號</button></div><div class="library-notice"><span>▤</span><p id="library-storage-notice">資料保存在目前瀏覽器，不會自動同步至其他裝置。下載個股 JSON 檔即可備份或換機；清除瀏覽器資料會一併移除這裡的紀錄。</p></div><label class="library-filter">篩選已存個股<input type="search" id="library-filter" placeholder="股票代號或名稱"></label><div id="library-list" class="library-grid"></div></section>
       <footer class="page-footer"><span>本益比計算器 <i>·</i> 把研究留給自己，把數據看得更清楚。</span><span>資料來源 FinMind · 試算結果取決於輸入假設</span></footer>
     </main>
   </div>
   <dialog id="settings-dialog"><div class="dialog-heading"><div><p class="eyebrow">DATA CONNECTION</p><h2>資料連線設定</h2></div><button class="icon-button close-dialog" aria-label="關閉設定">×</button></div><p>預設使用 FinMind 公開 API。若遇到額度限制或需要登入，可填入自己的 Token。</p><form id="settings-form"><label for="finmind-token">FinMind API Token（選填）</label><input id="finmind-token" type="password" autocomplete="off" placeholder="只保留在目前分頁的記憶體"><p class="muted">Token 只會送給 FinMind，不會存入個股檔案、Excel 或瀏覽器資料庫。重新整理後需再次輸入。</p><button class="button primary" type="submit">套用設定</button></form></dialog>
   <dialog id="audit-dialog" class="audit-dialog"><div class="dialog-heading"><div><p class="eyebrow">DATA QUALITY</p><h2>每筆排除，都有原因。</h2></div><button class="icon-button close-dialog" aria-label="關閉檢核紀錄">×</button></div><p id="audit-description"></p><div id="audit-warnings"></div><div class="table-scroll"><table><thead><tr><th>日期</th><th>來源</th><th>原始低價 / EPS</th><th>排除原因</th></tr></thead><tbody id="audit-body"></tbody></table></div></dialog>
-  <input id="import-file" type="file" accept=".json,application/json" hidden><div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <noscript>請啟用 JavaScript，以使用股票查詢、試算與個股儲存功能。</noscript><script type="module" src="./app.js?v=20261201-full-range"></script>
+  <dialog id="account-dialog"><div class="dialog-heading"><div><p class="eyebrow">YOUR ACCOUNT</p><h2>帳號與個股儲存</h2></div><button class="icon-button close-dialog" aria-label="關閉帳號視窗">×</button></div><p id="account-user"></p><p id="account-availability" role="status"></p><div id="account-signed-out"><form id="account-form"><label id="account-email-row">Email<input id="account-email" type="email" autocomplete="username" required maxlength="254"></label><label id="account-password-row">密碼<input id="account-password" type="password" autocomplete="current-password" required minlength="1" maxlength="128"></label><div class="account-form-actions"><button class="button primary" id="account-submit" type="submit">登入</button><button class="button" id="account-register" type="button">建立帳號</button></div><button class="text-button" id="account-reset" type="button">忘記密碼</button></form></div><div id="account-signed-in" hidden><p>登入後可在個股檔案頁切換「這台裝置」或「登入帳號」。原有裝置存檔保留。</p><button class="button" id="account-logout" type="button">登出此裝置</button></div><p id="account-status" role="status" aria-live="polite"></p></dialog><input id="import-file" type="file" accept=".json,application/json" hidden><div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <noscript>請啟用 JavaScript，以使用股票查詢、試算與個股儲存功能。</noscript><script type="module" src="./app.js?v=20261202-research"></script>
 </body>
 </html>

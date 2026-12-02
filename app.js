@@ -1,10 +1,17 @@
-import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261201-full-range';
-import { exportWorkbook } from './excel.js?v=20261201-full-range';
-import { createCalculator } from './calculator.js?v=20261201-full-range';
-import { createResearchControls } from './research-ui.js?v=20261201-full-range';
-import { formatNumber, newestFirst } from './format.js?v=20261201-full-range';
-import { reportMarkup } from './report.js?v=20261201-full-range';
+import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261202-research';
+import { exportWorkbook } from './excel.js?v=20261202-research';
+import { createCalculator } from './calculator.js?v=20261202-research';
+import { createResearchControls } from './research-ui.js?v=20261202-research';
+import { formatNumber, newestFirst } from './format.js?v=20261202-research';
+import { reportMarkup } from './report.js?v=20261202-research';
+import { bindWeeklyChart } from './weekly-chart.js?v=20261202-research';
 import * as storage from './storage.js';
+import {createAccount} from './account.js?v=20261202-research';
+let account;
+const localStore={...storage,scope:'local'};
+const repository=()=>account?.getStore()||localStore;
+let storageEpoch=0;
+let activeStore=localStore, unsavedInputs=false;
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const format = formatNumber;
@@ -21,6 +28,7 @@ const calculator = createCalculator({ getHistoryPE: () => analysis?.summary, onC
     return;
   }
   active.inputs = inputs;
+  unsavedInputs=true;
   researchControls.render();
   if (document.body.dataset.view === 'report') renderFullReport();
   const snapshot = active;
@@ -31,7 +39,7 @@ const calculator = createCalculator({ getHistoryPE: () => analysis?.summary, onC
     $('valuation-save-status').dataset.state = 'saving';
     persist(snapshot).then(success => {
       if (active === snapshot) {
-        $('valuation-save-status').textContent = success ? '已儲存至這台裝置。' : '未能儲存，請下載個股檔案備份。';
+        $('valuation-save-status').textContent = success ? `已儲存至${activeStore.scope==='local'?'這台裝置':'登入帳號'}。` : '未能儲存，請下載個股檔案備份。';
         $('valuation-save-status').dataset.state = success ? 'saved' : 'error';
         if (success) toast('試算假設已儲存');
       }
@@ -150,7 +158,8 @@ async function search(event) {
     if (!result.prices.length) throw new Error('取得的行情沒有通過價格與成交量檢核，因此未產生估值。');
     const key = storage.keyFor(snapshot);
     let previous = active && storage.keyFor(active) === key ? active : null;
-    if (!previous) { try { previous = (await storage.get(key))?.snapshot; } catch { /* Saving errors are exposed by persist. */ } }
+    if (!previous) { try { previous = (await repository().get(key))?.snapshot; } catch { /* Saving errors are exposed by persist. */ } }
+    if(id!==requestId)return;
     snapshot.inputs = { ...normalizeInputs(previous?.inputs), current: result.latest?.close ?? null };
     openSnapshot(snapshot, 'live'); location.hash = 'overview';
     await persist(snapshot);
@@ -162,7 +171,7 @@ $('search-form').addEventListener('submit', search);
 $('clear-query').onclick = () => { $('stock-query').value = ''; closeSuggestions(); $('stock-query').focus(); };
 $('example-search').onclick = () => { $('stock-query').value = '3037'; search(); };
 function openSnapshot(snapshot, origin = 'saved') {
-  active = snapshot; analysis = analyze(snapshot);
+  active = snapshot; activeStore=repository(); unsavedInputs=false; analysis = analyze(snapshot);
   document.body.classList.add('has-research');
   $('welcome').hidden = true; $('research').hidden = false;
   $('stock-query').value = snapshot.stock.id;
@@ -174,7 +183,7 @@ function openSnapshot(snapshot, origin = 'saved') {
   $('stock-industry').textContent = snapshot.stock.industry || marketName(snapshot.stock.market);
   $('stock-meta').textContent = `${marketName(snapshot.stock.market)} · ${origin === 'live' ? '本次擷取' : origin === 'import' ? '匯入檔案' : '儲存快照'} ${dateFormat(snapshot.fetchedAt)}`;
   $('valuation-stock').textContent = `${snapshot.stock.id} ${snapshot.stock.name}`;
-  $('save-status').textContent = origin === 'saved' ? '已開啟本機快照；資料不會自動更新，按「查詢個股」可重新擷取。' : origin === 'import' ? '已重新檢核匯入資料；這是檔案快照，非即時行情。' : '正在將查詢結果儲存到此瀏覽器…';
+  $('save-status').textContent = origin === 'saved' ? `已開啟${repository().scope==='local'?'裝置':'帳號'}快照；資料不會自動更新，按「查詢個股」可重新擷取。` : origin === 'import' ? '已重新檢核匯入資料；這是檔案快照，非即時行情。' : `正在儲存到${repository().scope==='local'?'此瀏覽器':'登入帳號'}…`;
   const { rows, summary: s, audit, latest } = analysis;
   $('metric-close').textContent = format(latest?.close); $('metric-date').textContent = latest ? `${latest.date} 收盤 · 非即時報價` : '查無有效價格';
   $('metric-eps').textContent = format(s.avgEps); $('metric-eps-note').textContent = `原始各期合計 · 有效 ${s.epsYears} / 5 年`;
@@ -192,7 +201,7 @@ function openSnapshot(snapshot, origin = 'saved') {
   researchControls.render();
   $('export-pdf').disabled = false;
   renderPriceChart(); renderSummary(); renderFullReport();
-  try { localStorage.setItem('pe-lab-last', storage.keyFor(snapshot)); } catch { /* IndexedDB status is reported separately. */ }
+  try { if(repository().scope==='local') localStorage.setItem('pe-lab-last', storage.keyFor(snapshot)); } catch { /* IndexedDB status is reported separately. */ }
 }
 function renderMobileStatistics() {
   const { rows: historyRows, summary: s } = analysis;
@@ -210,37 +219,45 @@ function renderPriceChart() {
 }
 function renderSummary() {
   const s = analysis.summary;
-  $('report-summary').innerHTML = `<p>在這五年間，最高為 <strong>${format(s.maxP)} 元</strong>，最低為 <strong>${format(s.minP)} 元</strong>。</p><p>全年 EPS 合計平均 <strong>${format(s.avgEps)} 元</strong>。以 ${s.peYears} 個通過檢核的年度計算，PE 低／高均值為 <strong>${format(s.avgL, 1)}／${format(s.avgH, 1)} 倍</strong>。</p><p>高低 PE 均值之平均價為 <strong>${format(s.meanPE)} 倍</strong>；預期 PE 無條件進位為 <strong>${Number.isFinite(s.meanPE) ? Math.ceil(s.meanPE) : "—"} 倍</strong>，用原始中心與間距計算上下各五檔。</p>${analysis.audit.length ? `<p class="report-warnings">共 ${analysis.audit.length} 筆行情或 EPS 紀錄被排除。異常值未納入上述統計。</p>` : ''}${active.warnings.length ? '<p class="report-warnings">部分資料尚未取得，受影響的歷史 PE 不予計算。</p>' : ''}<p class="report-warnings">EPS 為原始單季合計；歷史區間與自訂 PE 情境不能視為未來價格保證。</p>`;
+  $('report-summary').innerHTML = `<p>在這五年間，最高為 <strong>${format(s.maxP)} 元</strong>，最低為 <strong>${format(s.minP)} 元</strong>。</p><p>全年 EPS 合計平均 <strong>${format(s.avgEps)} 元</strong>。以 ${s.peYears} 個通過檢核的年度計算，PE 低／高均值為 <strong>${format(s.avgL, 1)}／${format(s.avgH, 1)} 倍</strong>。</p><p>高低 PE 均值之平均價為 <strong>${format(s.meanPE)} 倍</strong>；預期 PE 無條件進位為 <strong>${Number.isFinite(s.meanPE) ? Math.ceil(s.meanPE) : "—"} 倍</strong>，用原始中心與間距涵蓋低／高 PE 區間；間距大於 4 時減半一次並增加檔數。</p>${analysis.audit.length ? `<p class="report-warnings">共 ${analysis.audit.length} 筆行情或 EPS 紀錄被排除。異常值未納入上述統計。</p>` : ''}${active.warnings.length ? '<p class="report-warnings">部分資料尚未取得，受影響的歷史 PE 不予計算。</p>' : ''}<p class="report-warnings">EPS 為原始單季合計；歷史區間與自訂 PE 情境不能視為未來價格保證。</p>`;
 }
 async function persist(snapshot) {
   // Capture an independent value so later edits cannot change a queued save.
-  const copy = structuredClone(snapshot), key = storage.keyFor(copy);
-  const task = saveQueue.catch(() => {}).then(async () => { await storage.save(copy); if (active && storage.keyFor(active) === key) $('save-status').textContent = `已儲存於此瀏覽器 · 資料擷取 ${dateFormat(copy.fetchedAt)} · 下載個股檔案可另行備份。`; await refreshLibrary(); });
+  const copy = structuredClone(snapshot), key = storage.keyFor(copy), destination=activeStore,epoch=storageEpoch;
+  const task = saveQueue.catch(() => {}).then(async () => { if(epoch!==storageEpoch)throw new Error('儲存位置已變更，這次操作已停止。'); await destination.save(copy); if (epoch===storageEpoch && active && storage.keyFor(active) === key) $('save-status').textContent = `已儲存於${destination.scope==='local'?'此瀏覽器':'登入帳號'} · 資料擷取 ${dateFormat(copy.fetchedAt)} · 下載個股檔案可另行備份。`; if(epoch===storageEpoch)await refreshLibrary(); });
   saveQueue = task;
-  try { await task; return true; } catch (e) { $('save-status').textContent = e.message; toast(e.message); return false; }
+  try { await task; if(epoch===storageEpoch&&active&&storage.keyFor(active)===key&&JSON.stringify(active.inputs)===JSON.stringify(copy.inputs))unsavedInputs=false; return true; } catch (e) { if(epoch===storageEpoch){$('save-status').textContent = e.message; toast(e.message);} return false; }
 }
 function syncInputs() { if (active) active.inputs = calculator.getInputs(); }
-function renderFullReport() { if (!active || !analysis) return; syncInputs(); $('report-document').innerHTML = reportMarkup(active, analysis, undefined, researchControls.getAnnualEPS()); }
+const weeklyViews = new Map();
+function renderFullReport(printing = false) {
+  if (!active || !analysis) return;
+  syncInputs();
+  const key = storage.keyFor(active), state = weeklyViews.get(key) || {};
+  $('report-document').innerHTML = reportMarkup(active, analysis, undefined, { ...researchControls.getAnnualEPS(), weekly: state.settings, weeklyView: state.view, printing });
+  if (!printing) bindWeeklyChart($('report-document').querySelector('[data-weekly-report]'), active, analysis, state, next => weeklyViews.set(key, next));
+}
 let titleBeforePrint;
 $('export-pdf').onclick = () => {
   if (!active) return;
-  renderFullReport();
+  renderFullReport(true);
   titleBeforePrint = document.title;
   document.title = `${active.stock.id}_${active.stock.name}_本益比總結報表`;
   window.print();
 };
-window.addEventListener('beforeprint', renderFullReport);
-window.addEventListener('afterprint', () => { if (titleBeforePrint) { document.title = titleBeforePrint; titleBeforePrint = null; } });
+window.addEventListener('beforeprint', () => renderFullReport(true));
+window.addEventListener('afterprint', () => { if (titleBeforePrint) { document.title = titleBeforePrint; titleBeforePrint = null; } renderFullReport(); });
 function download(data, filename, type) { const blob = new Blob([data], { type }); const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); }
 function filename(ext) { return `${active.stock.id}_${active.stock.name.replace(/[\\/:*?"<>|]/g, '')}_${active.endYear - 4 - 1911}-${active.endYear - 1911}.${ext}`; }
 $('export-excel').onclick = async () => {
   if (!active) return;
-  syncInputs(); const snapshot = structuredClone(active), result = analysis, name = filename('xlsx'), button = $('export-excel'), buttonHTML = button.innerHTML;
+  syncInputs(); const epoch=storageEpoch,snapshot = structuredClone(active), result = analysis, name = filename('xlsx'), button = $('export-excel'), buttonHTML = button.innerHTML;
   button.disabled = true; button.setAttribute('aria-busy', 'true');
   button.textContent = '準備分析中…';
   toast('正在準備Excel與補充分析資料…');
   try {
     const context = await researchControls.prepare(snapshot, result);
+    if(epoch!==storageEpoch)return;
     download(exportWorkbook(snapshot, result, context), name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     toast('Excel已產生：含四面向研究摘要、年度EPS對應PE與分層微笑曲線。');
   } catch (e) { toast(`Excel產生失敗：${e.message}`); }
@@ -250,8 +267,9 @@ $('save-file').onclick = () => { if (!active) return; syncInputs(); download(JSO
 $('download-report').onclick = () => { if (active) download(reportText(active, analysis), filename('txt'), 'text/plain;charset=utf-8'); };
 $('copy-report').onclick = async () => { if (!active) return; try { await navigator.clipboard.writeText(reportText(active, analysis)); toast('已複製完整研究摘要。'); } catch { download(reportText(active, analysis), filename('txt'), 'text/plain;charset=utf-8'); toast('此瀏覽器無法複製，已改為下載摘要。'); } };
 async function refreshLibrary() {
-  try { library = await storage.list(); renderLibrary(); }
-  catch (e) { $('library-list').innerHTML = `<p class="empty-library">${escape(e.message)}</p>`; }
+  const source=repository(),epoch=storageEpoch;
+  try { const records=await source.list();if(epoch!==storageEpoch)return;library=records; renderLibrary(); }
+  catch (e) { if(epoch!==storageEpoch)return; $('library-list').innerHTML = `<p class="empty-library">${escape(e.message)}</p>`; }
 }
 function renderLibrary() {
   $('library-count').textContent = library.length;
@@ -266,21 +284,24 @@ document.addEventListener('click', async event => {
   try {
     if (open) {
       ++requestId; searchController?.abort(); $('search-button').disabled = false; $('search-button').textContent = '查詢個股';
-      const found = await storage.get(open.dataset.open); if (!found) throw new Error('此檔案已不存在。'); openSnapshot(validateSnapshot(found.snapshot)); error(''); $('search-status').textContent = ''; location.hash = 'overview';
+      const source=repository(),epoch=storageEpoch; const found = await source.get(open.dataset.open); if(epoch!==storageEpoch)return; if (!found) throw new Error('此檔案已不存在。'); openSnapshot(validateSnapshot(found.snapshot)); error(''); $('search-status').textContent = ''; location.hash = 'overview';
     }
-    if (del && confirm('確定刪除此瀏覽器中的這份個股研究？已下載的檔案不受影響。')) { await storage.remove(del.dataset.delete); await refreshLibrary(); toast('已刪除此筆儲存紀錄。'); }
-    if (dl) { const found = await storage.get(dl.dataset.download); if (!found) throw new Error('此檔案已不存在。'); const s = validateSnapshot(found.snapshot); download(JSON.stringify(s, null, 2), `${s.stock.id}_${s.endYear - 1911}_PE-Lab.json`, 'application/json;charset=utf-8'); }
+    if (del && confirm(`確定刪除${repository().scope==='local'?'此瀏覽器':'目前登入帳號'}中的這份個股研究？已下載的檔案不受影響。`)) { await repository().remove(del.dataset.delete); await refreshLibrary(); toast('已刪除此筆儲存紀錄。'); }
+    if (dl) { const epoch=storageEpoch; const found = await repository().get(dl.dataset.download); if(epoch!==storageEpoch)return; if (!found) throw new Error('此檔案已不存在。'); const s = validateSnapshot(found.snapshot); download(JSON.stringify(s, null, 2), `${s.stock.id}_${s.endYear - 1911}_PE-Lab.json`, 'application/json;charset=utf-8'); }
   } catch (e) { toast(e.message); }
 });
 $('import-button').onclick = () => $('import-file').click();
 $('import-file').onchange = async event => {
+  const epoch=storageEpoch;
   const file = event.target.files[0]; if (!file) return;
   try {
     if (file.size > 15 * 1024 * 1024) throw new Error('檔案超過 15 MB，請確認是否為 PE Lab 個股 JSON 檔案。');
     let parsed; try { parsed = JSON.parse(await file.text()); } catch { throw new Error('無法讀取 JSON，請選擇由 PE Lab 下載的個股檔案。'); }
+    if(epoch!==storageEpoch)return;
     const snapshot = validateSnapshot(parsed), result = analyze(snapshot);
     if (!result.prices.length) throw new Error('匯入檔案沒有通過檢核的行情。');
-    const existing = await storage.get(storage.keyFor(snapshot));
+    const existing = await repository().get(storage.keyFor(snapshot));
+    if(epoch!==storageEpoch)return;
     if (existing && !confirm('此個股與年度已有儲存紀錄，要以匯入檔案覆蓋嗎？')) return;
     ++requestId; searchController?.abort(); $('search-button').disabled = false; $('search-button').textContent = '查詢個股';
     openSnapshot(snapshot, 'import'); error(''); $('search-status').textContent = ''; await persist(snapshot); location.hash = 'overview'; toast('個股檔案已匯入，所有統計已重新計算。');
@@ -300,6 +321,27 @@ $('open-audit').onclick = () => {
   $('audit-body').innerHTML = newestFirst(analysis.audit).map(a => `<tr><td>${escape(a.date)}</td><td>${escape(a.source)}</td><td>${escape(a.source === 'EPS' ? a.raw.value : a.raw.min)}</td><td>${escape(a.reason)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty-table">未發現需排除的紀錄。</td></tr>';
   $('audit-dialog').showModal();
 };
+async function changeStorage(){
+  const pendingLocal=active&&activeStore.scope==='local'&&unsavedInputs ? structuredClone(active) : null;
+  ++storageEpoch;++requestId;searchController?.abort();clearTimeout(inputTimer);weeklyViews.clear();
+  active=null;analysis=null;library=[];calculator.setInputs({});researchControls.clearSession();
+  document.body.classList.remove('has-research');$('welcome').hidden=false;$('research').hidden=true;
+  $('valuation-stock').textContent='可直接輸入試算';$('save-status').textContent='';$('search-status').textContent='';error('');
+  $('report-document').innerHTML='<div class="empty-library">請從目前個股庫開啟研究。</div>';$('export-pdf').disabled=true;
+  $('search-button').disabled=false;$('search-button').textContent='查詢個股';document.title='本益比計算器｜PE Lab';
+  unsavedInputs=false;closeSuggestions();$('search-card').removeAttribute('aria-busy');
+  renderLibrary();if(pendingLocal)await localStore.save(pendingLocal);await refreshLibrary();
+}
+account=await createAccount({local:localStore,onChange:changeStorage,toast});
+$('copy-to-account').onclick=async()=>{
+  if(!active){toast('請先開啟要複製的裝置個股。');return;}
+  if(repository().scope!=='local'||!account.isSignedIn())return;
+  syncInputs();const snapshot=structuredClone(active),cloud=account.getCloudStore(),epoch=storageEpoch,button=$('copy-to-account');button.disabled=true;
+  try{const existing=await cloud.get(storage.keyFor(snapshot));if(epoch!==storageEpoch)return;
+    if(existing&&!confirm('帳號中已有此個股與年度，確定以目前裝置版本更新帳號版本？裝置原檔會保留。'))return;
+    await cloud.save(snapshot);toast('已複製到登入帳號，裝置原檔保留。');
+  }catch(e){toast(e.message)}finally{button.disabled=false;}
+};
 setView();
 await refreshLibrary();
-try { const last = localStorage.getItem('pe-lab-last'); if (last && requestId === 0) { const found = await storage.get(last); if (found && requestId === 0) openSnapshot(validateSnapshot(found.snapshot)); } } catch { /* The library and import remain available without localStorage. */ }
+try { const last = localStorage.getItem('pe-lab-last'); if (repository().scope==='local' && last && requestId === 0) { const found = await repository().get(last); if (found && requestId === 0) openSnapshot(validateSnapshot(found.snapshot)); } } catch { /* The library and import remain available without localStorage. */ }
