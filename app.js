@@ -6,7 +6,7 @@ import { formatNumber, newestFirst } from './format.js?v=20261203-custom20';
 import { reportMarkup } from './report.js?v=20261203-custom20';
 import { bindWeeklyChart } from './weekly-chart.js?v=20261203-custom20';
 import * as storage from './storage.js';
-import {createAccount} from './account.js?v=20261203-custom20';
+import {createAccount} from './account.js?v=20261203-auth1';
 let account;
 const localStore={...storage,scope:'local'};
 const repository=()=>account?.getStore()||localStore;

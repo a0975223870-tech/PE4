@@ -1,4 +1,4 @@
-import {cloudConfig} from './cloud-config.js?v=20261203-custom20';
+import {cloudConfig} from './cloud-config.js?v=20261203-auth1';
 import {createCloudStore} from './cloud-store.js?v=20261203-custom20';
 export async function createAccount({local,onChange,toast}) {
   const $=id=>document.getElementById(id);
