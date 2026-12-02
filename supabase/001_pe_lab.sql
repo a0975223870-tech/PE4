@@ -11,7 +11,7 @@ create table if not exists public.pe_stock_snapshots (
   updated_at timestamptz not null default now(),
   primary key(owner_id,key),
   constraint valid_snapshot check (
-    snapshot->>'schema'='pe-lab/1'
+    snapshot->>'schema' in ('pe-lab/1', 'pe-lab/2')
     and jsonb_typeof(snapshot->'raw')='object'
     and stock=snapshot->'stock'
     and end_year=(snapshot->>'endYear')::integer
