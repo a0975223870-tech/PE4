@@ -1,7 +1,7 @@
-import { API } from './analysis.js?v=20261203-default20';
-import { epsProgress, smileBands } from './research.js?v=20261203-default20';
-import { epsProgressText, researchSummary } from './research-summary.js?v=20261203-default20';
-import { excelNumberText, formatNumber, newestFirst } from './format.js?v=20261203-default20';
+import { API } from './analysis.js?v=20261203-custom20';
+import { epsProgress, smileBands } from './research.js?v=20261203-custom20';
+import { epsProgressText, researchSummary } from './research-summary.js?v=20261203-custom20';
+import { excelNumberText, formatNumber, newestFirst } from './format.js?v=20261203-custom20';
 
 export function researchSheets(snapshot, result, model, research, h, settings = {}) {
   const { formula, styled, linked, priceFormula, yearValid } = h;

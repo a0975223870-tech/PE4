@@ -1,7 +1,7 @@
-import { API, METHODS, multiValuation } from './analysis.js?v=20261203-default20';
-import { annualEPSAssumption, smileValuation } from './research.js?v=20261203-default20';
-import { formatNumber, newestFirst } from './format.js?v=20261203-default20';
-import { weeklyChartMarkup } from './weekly-chart.js?v=20261203-default20';
+import { API, METHODS, multiValuation } from './analysis.js?v=20261203-custom20';
+import { annualEPSAssumption, smileValuation } from './research.js?v=20261203-custom20';
+import { formatNumber, newestFirst } from './format.js?v=20261203-custom20';
+import { weeklyChartMarkup } from './weekly-chart.js?v=20261203-custom20';
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const fmt = formatNumber;
 const pct = n => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${fmt(n * 100)}%` : '—';

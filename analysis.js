@@ -1,4 +1,4 @@
-import { formatNumber } from './format.js?v=20261203-default20';
+import { formatNumber } from './format.js?v=20261203-custom20';
 export const API = 'https://api.finmindtrade.com/api/v4/data';
 export const PES = [10, 11, 13, 15, 17, 19, 21, 23, 25, 30];
 export const METHODS = '價格採 FinMind 未還原日行情；排除非正值、無成交、缺值、OHLC 矛盾與衝突重複資料。EPS 是原始單季（或半年）數值合計，非重編年報 EPS。全年資料不足、EPS 非正值或公司行動未驗證的年度不納入 PE 統計。';
@@ -42,6 +42,7 @@ export function normalizeInputs(input = {}, baseYear = taipeiYear() - 1911) {
   });
   const config = input.scenario || DEFAULT_SCENARIO;
   const scenario = { center: number(config.center), step: number(config.step), steps: number(config.steps) };
+  if (config.customized === true) scenario.customized = true;
   scenario.levels = Array.isArray(config.levels) ? config.levels.slice(0, 11).map(number) : generatePEs(scenario) || [];
   return { current: number(input.current), forecasts, scenario, notes: typeof input.notes === 'string' ? input.notes.slice(0, 600) : '', legacyForecast: input.legacyForecast === true || legacy };
 }

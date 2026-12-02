@@ -1,7 +1,7 @@
-import { analyzeResearch, loadResearch, smileValuation } from './research.js?v=20261203-default20';
-import { number, taipeiYear } from './analysis.js?v=20261203-default20';
-import { researchSummary } from './research-summary.js?v=20261203-default20';
-import { financialTextRuns } from './format.js?v=20261203-default20';
+import { analyzeResearch, loadResearch, smileValuation } from './research.js?v=20261203-custom20';
+import { number, taipeiYear } from './analysis.js?v=20261203-custom20';
+import { researchSummary } from './research-summary.js?v=20261203-custom20';
+import { financialTextRuns } from './format.js?v=20261203-custom20';
 const $ = id => document.getElementById(id);
 const fmt = n => Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—';
 export function researchSettings() {

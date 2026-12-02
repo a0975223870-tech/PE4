@@ -1,6 +1,6 @@
-import { generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261203-default20';
-import { smileBands, smileValuation } from './research.js?v=20261203-default20';
-import { formatNumber, newestFirst } from './format.js?v=20261203-default20';
+import { DEFAULT_SCENARIO, generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261203-custom20';
+import { smileBands, smileValuation } from './research.js?v=20261203-custom20';
+import { formatNumber, newestFirst } from './format.js?v=20261203-custom20';
 const $ = id => document.getElementById(id);
 const fmt = formatNumber;
 const pct = n => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${fmt(n * 100, 1)}%` : '—';
@@ -69,19 +69,29 @@ export function createCalculator({ onChange, getHistoryPE }) {
     if (el.matches('[data-current]')) inputs.current = number(el.value);
     else if (el.matches('[data-forecast-year]')) { const n = number(el.value); inputs.forecasts[el.dataset.forecastYear].year = Number.isInteger(n) && n > 0 && n < 1000 ? n : null; inputs.legacyForecast = false; }
     else if (el.matches('[data-forecast-eps]')) { inputs.forecasts[el.dataset.forecastEps].eps = number(el.value); inputs.legacyForecast = false; }
-    else if (el.matches('[data-scenario]')) { inputs.scenario[el.dataset.scenario] = number(el.value); const levels = generatePEs(inputs.scenario); if (levels) inputs.scenario.levels = levels; }
-    else if (el.matches('[data-pe-row]')) inputs.scenario.levels[Number(el.dataset.peRow)] = number(el.value);
+    else if (el.matches('[data-scenario]')) { inputs.scenario.customized = true; inputs.scenario[el.dataset.scenario] = number(el.value); const levels = generatePEs(inputs.scenario); if (levels) inputs.scenario.levels = levels; }
+    else if (el.matches('[data-pe-row]')) { inputs.scenario.customized = true; inputs.scenario.levels[Number(el.dataset.peRow)] = number(el.value); }
     else if (el.id === 'report-notes') inputs.notes = el.value.slice(0, 600);
     else return;
     render(); onChange?.(structuredClone(inputs));
   }
   document.addEventListener('input', changed);
-  $('reset-scenarios').onclick = () => { const levels = generatePEs(inputs.scenario); if (levels) inputs.scenario.levels = levels; render(); onChange?.(structuredClone(inputs)); };
-  $('valuation-form').onsubmit = event => { event.preventDefault(); render(); onChange?.(structuredClone(inputs), true); };
+  $('reset-scenarios').onclick = () => { const levels = generatePEs(inputs.scenario); if (levels) inputs.scenario.levels = levels; inputs.scenario.customized = true; render(); onChange?.(structuredClone(inputs)); };
+  $('valuation-form').onsubmit = event => { event.preventDefault(); inputs.scenario.customized = true; render(); onChange?.(structuredClone(inputs), true); };
   for (const select of [$('smile-year'), $('smile-export-year')]) select.onchange = () => {
     for (const target of [$('smile-year'), $('smile-export-year')]) target.value = select.value;
     renderSmile();
   };
   render();
-  return { getInputs: () => structuredClone(inputs), setInputs: value => { inputs = normalizeInputs(value); render(); }, render };
+  return { getInputs: () => structuredClone(inputs), setInputs: value => {
+    inputs = normalizeInputs(value);
+    const scenario = inputs.scenario, oldDefaults = generatePEs({center:50,step:5,steps:3});
+    // Preview the new custom default without migrating or writing saved snapshots.
+    // Preserve deliberate custom settings, including future explicit saves of PE 50.
+    if (!scenario.customized && scenario.center===50 && scenario.step===5 && scenario.steps===3 && scenario.levels.length===oldDefaults.length && scenario.levels.every((pe,i)=>pe===oldDefaults[i])) {
+      scenario.center=DEFAULT_SCENARIO.center;
+      scenario.levels=generatePEs(scenario);
+    }
+    render();
+  }, render };
 }
