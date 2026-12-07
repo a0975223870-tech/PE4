@@ -1,7 +1,7 @@
-import { API } from './analysis.js?v=20261203-custom20';
-import { epsProgress, smileBands } from './research.js?v=20261203-custom20';
-import { epsProgressText, researchSummary } from './research-summary.js?v=20261203-custom20';
-import { excelNumberText, formatNumber, newestFirst } from './format.js?v=20261203-custom20';
+import { API } from './analysis.js?v=20261207-estimates';
+import { epsProgress, smileBands } from './research.js?v=20261207-estimates';
+import { epsProgressText, researchSummary } from './research-summary.js?v=20261207-estimates';
+import { excelNumberText, formatNumber, newestFirst } from './format.js?v=20261207-estimates';
 
 export function researchSheets(snapshot, result, model, research, h, settings = {}) {
   const { formula, styled, linked, priceFormula, yearValid } = h;
@@ -92,8 +92,9 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
   forecastBlock(fundamental, true);
   reportLine(`產業：${snapshot.stock.industry || '未提供'}｜${t.date || '未取得行情'}收盤 ${priceNum(t.close)} 元｜最近四季EPS對應收盤PE：${t.close > 0 && f.ttmEPS > 0 ? num(t.close / f.ttmEPS) + ' 倍' : '未取得'}`);
   reportLine(`近五年最高價 ${priceNum(result.summary.maxP)} 元、最低價 ${priceNum(result.summary.minP)} 元；平均高PE ${num(result.summary.avgH)} 倍、平均低PE ${num(result.summary.avgL)} 倍。`);
-  const meanRow = row(fundamental, ['高低 PE 均值之平均價（倍）', linked("'五年統計'!$G$8", model.middle, 15), '預期PE（進位）', linked("'五年統計'!$J$8", Number.isFinite(model.middle) ? Math.ceil(model.middle) : null, 15), '五年有效高低PE均值之平均']);
+  const meanRow = row(fundamental, ['高低 PE 均值之平均價（倍）', linked("'五年統計'!$G$8", model.middle, 15), '預期PE（進位）', linked("'五年統計'!$J$8", Number.isFinite(model.reference) ? Math.ceil(model.reference) : null, 15), '五年有效高低PE均值之平均']);
   fundamental.rowHeights[meanRow] = 42;
+  if(model.capped)reportLine(model.referenceNote,11);
   for (const [label, lines] of [['基本面', narrative.fundamental], ['籌碼面', narrative.chips], ['技術面', narrative.technical]]) {
     reportLine(label, 23);
     lines.filter(line => label !== '基本面' || !line.startsWith('高低 PE 均值之平均價')).forEach(line => {
@@ -146,7 +147,7 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
     const r = smile.rows.length + 1, lo = `'五年統計'!$B$${13 + Math.max(0, index - 1)}`, hi = `'五年統計'!$B$${13 + Math.min(model.rows.length - 1, index + 1)}`;
     const price = model.validScenario && forecast.valid ? band.pe * forecast.eps : null;
     const peText = num(band.pe), rangeText = `${num(band.from)}–${num(band.to)}`, priceText = `PE=${peText}，價格=${Number.isFinite(price) ? priceNum(price) + '元' : '未設定有效EPS'}`;
-    const mainLow=h.historyBounds.low, mainHigh=h.historyBounds.high, mainMiddle="'五年統計'!$G$8",mainStep="'五年統計'!$D$9";
+    const mainLow=h.historyBounds.low, mainHigh=h.historyBounds.high, mainMiddle=h.historyBounds.middle,mainStep="'五年統計'!$D$9";
     const stepCount=h.historyBounds.steps;
     const offset=band.label==='高 PE'?stepCount:band.label==='低 PE'?`-(${stepCount})`:'0';
     const rawPE=n=>`${mainMiddle}+${mainStep}*(${n})`;
@@ -159,7 +160,7 @@ export function researchSheets(snapshot, result, model, research, h, settings = 
   });
   wide(smile, `${forecast.year ?? '未填年度'}年EPS假設；上下各${model.steps}檔計算後相同PE省略。PE區間取代表值的相鄰檔位。`);
   wide(smile, `本次採${model.source === 'history' ? '歷史微笑曲線' : '原自訂PE情境'}；原自訂試算保留於「評價試算」。`);
-  if (model.source === 'history') wide(smile, `以五年高低PE均值計算中心與原始間距；間距大於4先減半一次，保留原本低／高端點並計算${model.rawRows.length}檔；無條件進位且相同PE省略後顯示${model.rows.length}檔。`);
+  if (model.source === 'history') wide(smile, model.capped ? model.referenceNote : `以五年高低PE均值計算中心與原始間距；間距大於4先減半一次，保留原本低／高端點並計算${model.rawRows.length}檔；無條件進位且相同PE省略後顯示${model.rows.length}檔。`);
   if (!model.validScenario) model.errors.forEach(error => wide(smile, error));
   row(smile, ['情境', 'PE（倍）', ...model.forecasts.map(p => `${p.year ?? '未填'}年價格（元）`)], 6);
   const firstData = smile.rows.length + 1;

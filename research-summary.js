@@ -1,5 +1,6 @@
-import { formatNumber, newestFirst } from './format.js?v=20261203-custom20';
-import { epsProgress } from './research.js?v=20261203-custom20';
+import { formatNumber, newestFirst } from './format.js?v=20261207-estimates';
+import { epsProgress } from './research.js?v=20261207-estimates';
+import { historicalPE } from './analysis.js?v=20261207-estimates';
 const fmt = (n, digits = 2) => formatNumber(n, digits, '未取得');
 const pct = n => Number.isFinite(n) ? `${n >= 0 ? '+' : ''}${fmt(n * 100)}%` : '未取得';
 const flow = n => !Number.isFinite(n) ? '資料不足' : n > 0 ? `買超 ${fmt(n, 0)} 張` : n < 0 ? `賣超 ${fmt(-n, 0)} 張` : '買賣超 0 張';
@@ -10,10 +11,11 @@ export function epsProgressText(progress) {
   return `${prefix}；前 ${p.quarters} 季累計 EPS ${fmt(p.ytdEPS)} 元，${p.neededEPS === 0 ? `已達目標，剩餘 ${p.remainingQuarters} 季` : `剩餘 ${p.remainingQuarters} 季合計仍需 EPS ${fmt(p.neededEPS)} 元（平均每季 ${fmt(p.perQuarter)} 元）`}。`;
 }
 export function researchSummary(snapshot, result, research, settings = {}) {
-  const t = research.technical, c = research.chips, f = research.fundamental;
+  const t = research.technical, c = research.chips, f = research.fundamental, peReference=historicalPE(result.summary);
   const price = value => fmt(value,settings.priceDigits ?? 2);
   const fundamental = [
     `高低 PE 均值之平均價 ${fmt(result.summary.meanPE)} 倍；五年有效高／低PE均值 ${fmt(result.summary.avgH)}／${fmt(result.summary.avgL)} 倍。`,
+    ...(peReference.capped?[peReference.referenceNote]:[]),
     `${f.month || '最近月份'} 月營收 ${Number.isFinite(f.monthlyRevenue) ? fmt(f.monthlyRevenue / 1e8) + ' 億元' : '未取得'}，月增 ${pct(f.revenueMoM)}，年增 ${pct(f.revenueYoY)}。${(f.revenueRecords?.get(f.month) || '').replace('創歷史新高',`創歷史新高（${f.revenueHistoryFrom}起）`)}`,
     `${f.quarter || '最近一季'} 單季營收 ${Number.isFinite(f.revenueQuarter) ? fmt(f.revenueQuarter / 1e8) + ' 億元' : '未取得'}，年增 ${pct(f.revenueQuarterYoY)}。`,
     `單季EPS ${fmt(f.eps)} 元；${f.quarter ? Number(f.quarter.slice(0,4)) - 1911 + '年' : '當年'}前 ${f.ytdQuarters || '—'} 季累計EPS ${fmt(f.ytdEPS)} 元，近四季EPS ${fmt(f.ttmEPS)} 元。`,

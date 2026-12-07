@@ -1,6 +1,6 @@
-import { DEFAULT_SCENARIO, generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261203-custom20';
-import { smileBands, smileValuation } from './research.js?v=20261203-custom20';
-import { formatNumber, newestFirst } from './format.js?v=20261203-custom20';
+import { DEFAULT_SCENARIO, generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261207-estimates';
+import { smileBands, smileValuation } from './research.js?v=20261207-estimates';
+import { formatNumber, newestFirst } from './format.js?v=20261207-estimates';
 const $ = id => document.getElementById(id);
 const fmt = formatNumber;
 const pct = n => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${fmt(n * 100, 1)}%` : '—';
@@ -8,7 +8,7 @@ const yearLabel = f => f.year ? `${f.year} 年` : '未填年度';
 export function createCalculator({ onChange, getHistoryPE }) {
   let inputs = normalizeInputs();
   function fields(prefix) {
-    return inputs.forecasts.map((_, i) => `<div class="forecast-entry"><div class="forecast-fields"><label for="${prefix}-year-${i}">民國年度<input id="${prefix}-year-${i}" data-forecast-year="${i}" type="text" inputmode="numeric" autocomplete="off" maxlength="3"></label><label for="${prefix}-eps-${i}">預估 EPS（元）<input id="${prefix}-eps-${i}" data-forecast-eps="${i}" type="text" inputmode="decimal" autocomplete="off" placeholder="自行預估"></label></div><div class="forecast-pe" data-forecast-feedback="${i}"></div></div>`).join('');
+    return inputs.forecasts.map((_, i) => `<div class="forecast-entry"><div class="forecast-fields"><label for="${prefix}-year-${i}">民國年度<input id="${prefix}-year-${i}" data-forecast-year="${i}" type="text" inputmode="numeric" autocomplete="off" maxlength="3"></label><label for="${prefix}-eps-${i}">自行預估 EPS（元）<input id="${prefix}-eps-${i}" data-forecast-eps="${i}" type="text" inputmode="decimal" autocomplete="off" placeholder="自行預估"></label></div><div class="forecast-pe" data-forecast-feedback="${i}"></div><div class="institution-reference" data-institution-slot="${i}" aria-live="polite"></div></div>`).join('');
   }
   $('overview-forecasts').innerHTML = fields('overview');
   $('valuation-forecasts').innerHTML = fields('valuation');
@@ -24,7 +24,7 @@ export function createCalculator({ onChange, getHistoryPE }) {
     for (const el of document.querySelectorAll('[data-forecast-feedback]')) {
       const f = m.forecasts[el.dataset.forecastFeedback];
       el.dataset.valid = String(f.valid && m.currentValid);
-      el.innerHTML = `<span>目前 PE</span><strong>${fmt(f.pe)}<small>${Number.isFinite(f.pe) ? ' 倍' : ''}</small></strong><span class="forecast-reason">${f.reason || (!m.currentValid ? '輸入正值股價後換算' : `${f.year} 年 EPS 假設`)}</span><span class="forecast-reason">歷史均值預期 ${fmt(historical.center)} 倍 · 情境價 ${fmt(historical.rows[historical.centerIndex]?.results[Number(el.dataset.forecastFeedback)]?.price)} 元</span>`;
+      el.innerHTML = `<span>目前 PE</span><strong>${fmt(f.pe)}<small>${Number.isFinite(f.pe) ? ' 倍' : ''}</small></strong><span class="forecast-reason">${f.reason || (!m.currentValid ? '輸入正值股價後換算' : `${f.year} 年 EPS 假設`)}</span><span class="forecast-reason">估值參考 PE ${fmt(historical.center)} 倍 · 情境價 ${fmt(historical.rows[historical.centerIndex]?.results[Number(el.dataset.forecastFeedback)]?.price)} 元</span>`;
     }
     $('scenario-status').textContent = m.errors.length ? m.errors.join(' ') : `預期 ${fmt(inputs.scenario.center, 1)} 倍 · ${inputs.scenario.levels.map(p => fmt(p, Number.isInteger(p) ? 0 : 1)).join(' / ')} 倍`;
     $('scenario-status').classList.toggle('invalid', !m.validScenario);
@@ -62,7 +62,7 @@ export function createCalculator({ onChange, getHistoryPE }) {
     const diagrams = forecasts.map(f => {
     return `<section class="smile-year-result" data-smile-result-year="${f?.year || ''}"><h4>${yearLabel(f)}預估 · EPS ${fmt(f?.eps)} 元</h4><div class="smile-range-header">PE區間</div><div class="smile-diagram"><svg viewBox="0 0 640 350" preserveAspectRatio="none" role="img" aria-label="${yearLabel(f)}橘色U形估值示意"><path d="M150 15Q320 615 490 15" stroke="#fb702b" stroke-width="3" fill="none"/></svg>${smileBands(smile).map(b => `<div class="smile-band"><span class="smile-band-label">${b.label}</span><span class="smile-band-price"><strong>PE=${fmt(b.pe)}</strong><span class="smile-price-caption">${f?.valid ? `價格=${fmt(b.pe * f.eps)}元` : '價格待有效EPS'}</span></span><span class="smile-band-range">${fmt(b.from)}–${fmt(b.to)}</span></div>`).join('')}</div></section>`;
     }).join('');
-    $('smile-chart').innerHTML = `${diagrams}<p class="smile-chart-caption">${smile.source === 'history' ? '預期PE＝高低 PE 均值之平均價進位；原始間距＝五年高低PE均值差÷10，大於4時減半一次並增加檔數，完整涵蓋低／高PE均值，最後無條件進位。' : '採用原自訂PE情境。'}相同PE省略後共${smile.rows.length}檔。PE區間取代表值相鄰檔位；曲線為估值分層示意，非等比例價格或走勢。</p>`;
+    $('smile-chart').innerHTML = `${diagrams}<p class="smile-chart-caption">${smile.source === 'history' ? (smile.capped?smile.referenceNote:'預期PE＝高低 PE 均值之平均價進位；原始間距＝五年高低PE均值差÷10，大於4時減半一次並增加檔數，完整涵蓋低／高PE均值，最後無條件進位。') : '採用原自訂PE情境。'}相同PE省略後共${smile.rows.length}檔。PE區間取代表值相鄰檔位；曲線為估值分層示意，非等比例價格或走勢。</p>`;
   }
   function changed(event) {
     const el = event.target;

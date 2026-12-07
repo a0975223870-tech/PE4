@@ -1,0 +1,24 @@
+{
+  "schema": "pe-lab/institutional-eps/1",
+  "updatedAt": "2026-12-07",
+  "coverageNote": "僅納入已核對、具名機構的公開年度 EPS 預估；不是全市場即時共識。不足五家採實際家數，未公開的年度不補估。",
+  "records": [
+    {
+      "stockId": "1802",
+      "stockName": "台玻",
+      "year": 115,
+      "institutionId": "capital",
+      "institution": "群益證券",
+      "eps": 2.14,
+      "reportDate": "2026-08-11",
+      "sourceUrl": "https://www.cmoney.tw/notes/note-detail.aspx?nid=1249139",
+      "publisher": "CMoney",
+      "sourceKind": "具名券商預估的公開報導",
+      "evidence": "預估 2026年度營收約499.04億元、EPS約2.14元。",
+      "verifiedAt": "2026-12-07",
+      "reviewed": true,
+      "metric": "annual-eps",
+      "currency": "TWD"
+    }
+  ]
+}

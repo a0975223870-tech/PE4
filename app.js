@@ -1,12 +1,14 @@
-import { API, METHODS, analyze, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261203-custom20';
-import { exportWorkbook } from './excel.js?v=20261203-custom20';
-import { createCalculator } from './calculator.js?v=20261203-custom20';
-import { createResearchControls } from './research-ui.js?v=20261203-custom20';
-import { formatNumber, newestFirst } from './format.js?v=20261203-custom20';
-import { reportMarkup } from './report.js?v=20261203-custom20';
-import { bindWeeklyChart } from './weekly-chart.js?v=20261203-custom20';
+import { API, METHODS, analyze, historicalPE, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261207-estimates';
+import { exportWorkbook } from './excel.js?v=20261207-estimates';
+import { createCalculator } from './calculator.js?v=20261207-estimates';
+import { createResearchControls } from './research-ui.js?v=20261207-estimates';
+import { formatNumber, newestFirst } from './format.js?v=20261207-estimates';
+import { reportMarkup } from './report.js?v=20261207-estimates';
+import { bindWeeklyChart } from './weekly-chart.js?v=20261207-estimates';
+import { createInstitutionReferences } from './institutional-ui.js?v=20261207-estimates';
+import { forecastsForExport } from './institutional-estimates.js?v=20261207-estimates';
 import * as storage from './storage.js';
-import {createAccount} from './account.js?v=20261203-auth1';
+import {createAccount} from './account.js?v=20261207-estimates';
 let account;
 const localStore={...storage,scope:'local'};
 const repository=()=>account?.getStore()||localStore;
@@ -30,6 +32,7 @@ const calculator = createCalculator({ getHistoryPE: () => analysis?.summary, onC
   active.inputs = inputs;
   unsavedInputs=true;
   researchControls.render();
+  institutionReferences.render();
   if (document.body.dataset.view === 'report') renderFullReport();
   const snapshot = active;
   if (immediate) {
@@ -48,6 +51,7 @@ const calculator = createCalculator({ getHistoryPE: () => analysis?.summary, onC
   else inputTimer = setTimeout(() => { if (active === snapshot) persist(snapshot); }, 500);
 } });
 const researchControls = createResearchControls({ getSnapshot: () => active, getResult: () => analysis, request: fm, repaint: () => { calculator.render(); if (document.body.dataset.view === 'report') renderFullReport(); } });
+const institutionReferences = createInstitutionReferences({ getSnapshot: () => active, getInputs: () => calculator.getInputs() });
 const lastFullYear = taipeiYear() - 1;
 const phoneLayout = matchMedia('(max-width: 700px)');
 function positionStatistics() {
@@ -185,20 +189,23 @@ function openSnapshot(snapshot, origin = 'saved') {
   $('valuation-stock').textContent = `${snapshot.stock.id} ${snapshot.stock.name}`;
   $('save-status').textContent = origin === 'saved' ? `已開啟${repository().scope==='local'?'裝置':'帳號'}快照；資料不會自動更新，按「查詢個股」可重新擷取。` : origin === 'import' ? '已重新檢核匯入資料；這是檔案快照，非即時行情。' : `正在儲存到${repository().scope==='local'?'此瀏覽器':'登入帳號'}…`;
   const { rows, summary: s, audit, latest } = analysis;
+  const peReference=historicalPE(s);
   $('metric-close').textContent = format(latest?.close); $('metric-date').textContent = latest ? `${latest.date} 收盤 · 非即時報價` : '查無有效價格';
   $('metric-eps').textContent = format(s.avgEps); $('metric-eps-note').textContent = `原始各期合計 · 有效 ${s.epsYears} / 5 年`;
-  $('metric-pe').textContent = `${format(s.avgL, 1)} / ${format(s.avgH, 1)}`; $('metric-pe-note').textContent = `採用 ${s.peYears} 個全年正 EPS 且通過檢核年度`; $('metric-pe-mean').textContent = `高低 PE 均值之平均價：${format(s.meanPE)} 倍`;
+  $('metric-pe').textContent = `${format(s.avgL, 1)} / ${format(s.avgH, 1)}`; $('metric-pe-note').textContent = `採用 ${s.peYears} 個全年正 EPS 且通過檢核年度`; $('metric-pe-mean').textContent = `高低 PE 均值之平均價：${format(s.meanPE)} 倍${peReference.capped?"；估值參考45倍（原均值超過45倍）":""}`;
   const excluded = audit.filter(a => a.source === '股價').length;
   $('metric-quality').textContent = excluded ? `排除 ${excluded} 筆行情` : '未見異常行情';
   if (snapshot.warnings.length) $('metric-quality').textContent = '部分資料待補';
   $('period-label').textContent = `民國 ${snapshot.endYear - 4 - 1911}–${snapshot.endYear - 1911} 年 / ${snapshot.endYear - 4}–${snapshot.endYear}`;
   $('statistics-body').innerHTML = newestFirst(rows, 'year').map(r => `<tr><td><span class="year-label">${r.roc}</span><small>${r.year}</small></td><td>${format(r.eps)}${!r.completeEPS ? '<span class="quality-note">不足全年</span>' : ''}</td><td>${format(r.hi)}</td><td class="low-cell">${format(r.lo)}</td><td>${format(r.peH, 1)}</td><td>${format(r.peL, 1)}</td><td><span class="quality-label ${r.notes.length || r.excluded ? 'warn' : ''}">${r.notes.length ? '須留意' : r.excluded ? `排除 ${r.excluded} 筆` : '可供參考'}</span>${r.notes.length ? `<span class="quality-note">${escape(r.notes.join('；'))}</span>` : ''}</td></tr>`).join('');
   $('statistics-foot').innerHTML = `<tr><td>有效年度均值</td><td>${format(s.avgEps)}</td><td>${format(s.avgHi)}</td><td>${format(s.avgLo)}</td><td>${format(s.avgH, 1)}</td><td>${format(s.avgL, 1)}</td><td>${s.peYears} 年納入 PE</td></tr><tr><td colspan="4">高低 PE 均值之平均價（倍）</td><td colspan="2">${format(s.meanPE)}</td><td>有效高低 PE 均值相加 ÷ 2</td></tr><tr class="statistics-extremes"><td>最大 / 最小</td><td>${format(s.maxEps)}</td><td>${format(s.maxP)}</td><td>${format(s.minP)}</td><td>${format(s.maxPE, 1)}</td><td>${format(s.minPE, 1)}</td><td>依有效資料計算</td></tr>`;
+  if(peReference.capped)$('statistics-foot').insertAdjacentHTML('beforeend',`<tr class="pe-reference-notice"><td colspan="7">${escape(peReference.referenceNote)}</td></tr>`);
   renderMobileStatistics();
   $('average-note').textContent = `EPS 平均採 ${s.epsYears} 個全年年度；價格平均採 ${s.priceYears} 個涵蓋 12 個月的年度；PE 平均採 ${s.peYears} 個有效年度。`;
   $('current-price-note').textContent = latest ? `帶入 ${latest.date} 收盤價，可自行調整。` : '請自行輸入目前股價。';
   calculator.setInputs(snapshot.inputs);
   researchControls.render();
+  institutionReferences.render();
   $('export-pdf').disabled = false;
   renderPriceChart(); renderSummary(); renderFullReport();
   try { if(repository().scope==='local') localStorage.setItem('pe-lab-last', storage.keyFor(snapshot)); } catch { /* IndexedDB status is reported separately. */ }
@@ -209,6 +216,8 @@ function renderMobileStatistics() {
   const range = (high, low, digits = 2) => `<div class="compact-range"><span>高</span><span class="compact-range-value">${format(high, digits)}</span></div><div class="compact-range"><span>低</span><span class="compact-range-value low-cell">${format(low, digits)}</span></div>`;
   $('statistics-compact').innerHTML = `<table id="compact-statistics-table" aria-label="五年 EPS、股價與 PE 橫向比較"><colgroup><col class="compact-year-col"><col class="compact-eps-col"><col class="compact-price-col"><col class="compact-pe-col"></colgroup><thead><tr><th scope="col">年度</th><th scope="col">EPS</th><th scope="col">股價（元）</th><th scope="col">PE（倍）</th></tr></thead><tbody>${rows.map(r => `<tr data-stat-year="${r.year}"><th scope="row">${r.roc}${r.notes.length || r.excluded ? '<span class="compact-check-mark" aria-label="此年度有資料須留意">＊</span>' : ''}</th><td class="compact-eps">${format(r.eps)}${!r.completeEPS ? '<span class="compact-check-mark" aria-label="EPS 不足全年">＊</span>' : ''}</td><td>${range(r.hi, r.lo)}</td><td>${range(r.peH, r.peL, 1)}</td></tr>`).join('')}</tbody><tfoot><tr><th scope="row">均值</th><td class="compact-eps">${format(s.avgEps)}</td><td>${range(s.avgHi, s.avgLo)}</td><td>${range(s.avgH, s.avgL, 1)}</td></tr><tr><th scope="row" colspan="3">高低 PE 均值之平均價（倍）</th><td>${format(s.meanPE)}</td></tr><tr class="statistics-extremes"><th scope="row">極值</th><td class="compact-eps">${format(s.maxEps)}</td><td>${range(s.maxP, s.minP)}</td><td>${range(s.maxPE, s.minPE, 1)}</td></tr></tfoot></table>`;
   $('statistics-extra-values').innerHTML = newestFirst(rows, 'year').map(r => `<section class="compact-audit-row"><h4>${r.roc} 年 <small>（${r.year}）</small></h4><p>有效行情 ${r.days} 筆 · EPS ${r.periods} 期 · 排除 ${r.excluded} 筆行情</p><p class="${r.notes.length || r.excluded ? 'compact-audit-warning' : ''}">${escape(r.notes.join('；') || (r.excluded ? `已排除 ${r.excluded} 筆異常行情，統計採用有效資料。` : '可供 PE 參考。'))}</p></section>`).join('');
+  const peReference=historicalPE(s);
+  if(peReference.capped)$('statistics-compact').querySelector('tfoot').insertAdjacentHTML('beforeend',`<tr class="pe-reference-notice"><td colspan="4">${escape(peReference.referenceNote)}</td></tr>`);
 }
 function renderPriceChart() {
   const rows = newestFirst(analysis.rows, 'year');
@@ -218,8 +227,8 @@ function renderPriceChart() {
   $('price-chart').innerHTML = `<svg viewBox="0 0 500 255" aria-hidden="true">${grid}${rows.map((r, i) => { const y = 32 + i * 40; return `<text x="5" y="${y + 4}" fill="#7a9180" font-size="14">${r.roc}</text>${r.lo === null ? `<text x="${left}" y="${y + 4}" fill="#9ba69e" font-size="12">無有效行情</text>` : `<rect x="${x(r.lo)}" y="${y - 7}" width="${Math.max(2, x(r.hi) - x(r.lo))}" height="14" rx="7" fill="#e1ede1"/><path d="M${x(r.lo)} ${y}H${x(r.hi)}" stroke="#8aaf8b" stroke-width="2"/><circle cx="${x(r.lo)}" cy="${y}" r="4" fill="#468161"/><circle cx="${x(r.hi)}" cy="${y}" r="4" fill="#8db28b"/><text x="${x(r.lo) - 9}" y="${y + 4}" text-anchor="end" fill="#55765e" font-size="12">${format(r.lo, 1)}</text><text x="${x(r.hi) + 9}" y="${y + 4}" fill="#55765e" font-size="12">${format(r.hi, 1)}</text>`}`; }).join('')}</svg>`;
 }
 function renderSummary() {
-  const s = analysis.summary;
-  $('report-summary').innerHTML = `<p>在這五年間，最高為 <strong>${format(s.maxP)} 元</strong>，最低為 <strong>${format(s.minP)} 元</strong>。</p><p>全年 EPS 合計平均 <strong>${format(s.avgEps)} 元</strong>。以 ${s.peYears} 個通過檢核的年度計算，PE 低／高均值為 <strong>${format(s.avgL, 1)}／${format(s.avgH, 1)} 倍</strong>。</p><p>高低 PE 均值之平均價為 <strong>${format(s.meanPE)} 倍</strong>；預期 PE 無條件進位為 <strong>${Number.isFinite(s.meanPE) ? Math.ceil(s.meanPE) : "—"} 倍</strong>，用原始中心與間距涵蓋低／高 PE 區間；間距大於 4 時減半一次並增加檔數。</p>${analysis.audit.length ? `<p class="report-warnings">共 ${analysis.audit.length} 筆行情或 EPS 紀錄被排除。異常值未納入上述統計。</p>` : ''}${active.warnings.length ? '<p class="report-warnings">部分資料尚未取得，受影響的歷史 PE 不予計算。</p>' : ''}<p class="report-warnings">EPS 為原始單季合計；歷史區間與自訂 PE 情境不能視為未來價格保證。</p>`;
+  const s = analysis.summary, peReference=historicalPE(s);
+  $('report-summary').innerHTML = `<p>在這五年間，最高為 <strong>${format(s.maxP)} 元</strong>，最低為 <strong>${format(s.minP)} 元</strong>。</p><p>全年 EPS 合計平均 <strong>${format(s.avgEps)} 元</strong>。以 ${s.peYears} 個通過檢核的年度計算，PE 低／高均值為 <strong>${format(s.avgL, 1)}／${format(s.avgH, 1)} 倍</strong>。</p><p>高低 PE 均值之平均價為 <strong>${format(s.meanPE)} 倍</strong>；預期 PE 無條件進位為 <strong>${peReference.valid ? Math.ceil(peReference.reference) : "—"} 倍</strong>，${peReference.capped?escape(peReference.referenceNote):"用原始中心與間距涵蓋低／高 PE 區間；間距大於 4 時減半一次並增加檔數。"}</p>${analysis.audit.length ? `<p class="report-warnings">共 ${analysis.audit.length} 筆行情或 EPS 紀錄被排除。異常值未納入上述統計。</p>` : ''}${active.warnings.length ? '<p class="report-warnings">部分資料尚未取得，受影響的歷史 PE 不予計算。</p>' : ''}<p class="report-warnings">EPS 為原始單季合計；歷史區間與自訂 PE 情境不能視為未來價格保證。</p>`;
 }
 async function persist(snapshot) {
   // Capture an independent value so later edits cannot change a queued save.
@@ -256,7 +265,8 @@ $('export-excel').onclick = async () => {
   button.textContent = '準備分析中…';
   toast('正在準備Excel與補充分析資料…');
   try {
-    const context = await researchControls.prepare(snapshot, result);
+    const [context, institutional] = await Promise.all([researchControls.prepare(snapshot, result),forecastsForExport(snapshot)]);
+    context.institutional=institutional;
     if(epoch!==storageEpoch)return;
     download(exportWorkbook(snapshot, result, context), name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     toast('Excel已產生：含四面向研究摘要、年度EPS對應PE與分層微笑曲線。');
@@ -325,6 +335,7 @@ async function changeStorage(){
   const pendingLocal=active&&activeStore.scope==='local'&&unsavedInputs ? structuredClone(active) : null;
   ++storageEpoch;++requestId;searchController?.abort();clearTimeout(inputTimer);weeklyViews.clear();
   active=null;analysis=null;library=[];calculator.setInputs({});researchControls.clearSession();
+  institutionReferences.clear();
   document.body.classList.remove('has-research');$('welcome').hidden=false;$('research').hidden=true;
   $('valuation-stock').textContent='可直接輸入試算';$('save-status').textContent='';$('search-status').textContent='';error('');
   $('report-document').innerHTML='<div class="empty-library">請從目前個股庫開啟研究。</div>';$('export-pdf').disabled=true;

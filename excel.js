@@ -1,8 +1,9 @@
-import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261203-custom20';
-import { analyzeResearch, smileValuation } from './research.js?v=20261203-custom20';
-import { researchSheets } from './excel-research.js?v=20261203-custom20';
-import { chartFiles, chartTypes } from './excel-chart.js?v=20261203-custom20';
-import { financialTextRuns, newestFirst } from './format.js?v=20261203-custom20';
+import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261207-estimates';
+import { analyzeResearch, smileValuation } from './research.js?v=20261207-estimates';
+import { researchSheets } from './excel-research.js?v=20261207-estimates';
+import { chartFiles, chartTypes } from './excel-chart.js?v=20261207-estimates';
+import { excelNumberText, financialTextRuns, newestFirst } from './format.js?v=20261207-estimates';
+import { institutionalSheet } from './excel-institutional.js?v=20261207-estimates';
 const encoder = new TextEncoder();
 const xml = value => String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const col = index => { let n = index + 1, out = ''; while (n) { n--; out = String.fromCharCode(65 + n % 26) + out; n = Math.floor(n / 26); } return out; };
@@ -88,7 +89,7 @@ const returnFormula = (price, current) => `IF(AND(ISNUMBER(${price}),ISNUMBER(${
 const yearValid = (f, forecasts) => f.year !== null && forecasts.filter(x => x.year === f.year).length === 1;
 const historyBounds = (prefix = '') => {
   const high = `${prefix}$G$6`, low = `${prefix}$G$7`, middle = `${prefix}$G$8`, step = `${prefix}$D$9`;
-  return {low,high,steps:`IF((${high}-${low})/10>4,10,5)`};
+  return {low:`IF(${middle}>45,20,${low})`,high:`IF(${middle}>45,70,${high})`,middle:`IF(${middle}>45,45,${middle})`,steps:`IF(${middle}>45,5,IF((${high}-${low})/10>4,10,5))`};
 };
 
 function statisticsSheet(title, stamp, result, v) {
@@ -99,7 +100,7 @@ function statisticsSheet(title, stamp, result, v) {
   };
   const merge = (row, left, right, text, style = 7) => {
     merges.push(`${col(left - 1)}${row}:${col(right - 1)}${row}`);
-    put(row, left, styled(text, style));
+    put(row, left, text && typeof text === 'object' ? {...text,style} : styled(text, style));
   };
   put(1, 1, styled(title, 5));
   put(1, 9, styled('目前股價（元）'));
@@ -128,13 +129,15 @@ function statisticsSheet(title, stamp, result, v) {
   });
   merge(8, 1, 6, '高低 PE 均值之平均價＝（五年高PE均值＋五年低PE均值）÷2（倍）', 11);
   put(8, 7, formula('IF(COUNT(G6,G7)=2,AVERAGE(G6,G7),"")', v.middle, 10, true));
-  merge(8, 8, 9, '預期PE（無條件進位）', 11);
-  put(8, 10, formula('IF(ISNUMBER(G8),ROUNDUP(G8,0),"")', Number.isFinite(v.middle) ? Math.ceil(v.middle) : null, 15, true));
+  merge(8, 8, 9, '估值參考PE（進位）', 11);
+  put(8, 10, formula('IF(ISNUMBER(G8),ROUNDUP(MIN(G8,45),0),"")', Number.isFinite(v.reference) ? Math.ceil(v.reference) : null, 15, true));
   merge(9, 1, 3, '每檔間距（原始間距＞4時減半）', 11);
   const rawStep = '(G6-G7)/10';
   const rawStepValue = (result.summary.avgH-result.summary.avgL)/10;
-  const adjustedStepValue = rawStepValue > 4 ? rawStepValue/2 : rawStepValue;
-  put(9, 4, formula(`IF(COUNT(G6,G7)=2,IF(${rawStep}>4,${rawStep}/2,${rawStep}),"")`, Number.isFinite(v.middle) ? adjustedStepValue : null, 15, true));
+  const adjustedStepValue = v.middle>45 ? 5 : rawStepValue > 4 ? rawStepValue/2 : rawStepValue;
+  put(9, 4, formula(`IF(COUNT(G6,G7)=2,IF(G8>45,5,IF(${rawStep}>4,${rawStep}/2,${rawStep})),"")`, Number.isFinite(v.middle) ? adjustedStepValue : null, 15, true));
+  merge(9,5,10,formula(`IF(ISNUMBER(G8),IF(G8>45,"因均價超過45倍，以45倍作估值參考；間距5、上下各五檔。原始均值 "&${excelNumberText('$G$8')}&" 倍保留","依原始均值計算估值情境"),"")`,v.capped?v.referenceNote:'依原始均值計算估值情境',11,true),11);
+  rowHeights[9]=v.capped?44:28;
   const epsRefs = ['$I$3', '$I$5', '$I$7'];
   v.forecasts.forEach((f, i) => {
     const row = 2 + i * 2;
@@ -161,7 +164,7 @@ function statisticsSheet(title, stamp, result, v) {
       if (isRepresentative) put(row, left, styled(label, 12));
       const peStyle = v.source === 'history' ? 15 : 13;
       const previous = `$B$${row - 1}`;
-      const bounds = historyBounds(), nextPE = i === v.rawRows.length-1 ? bounds.high : `$G$8+$D$9*(${i}-${bounds.steps})`;
+      const bounds = historyBounds(), nextPE = i === v.rawRows.length-1 ? bounds.high : `${bounds.middle}+$D$9*(${i}-${bounds.steps})`;
       const historyPE = i === 0 ? `ROUNDUP(${bounds.low},0)` : `IF(AND(ISNUMBER(${previous}),${previous}<ROUNDUP(${bounds.high},0)),IF($D$9<1,${previous}+1,ROUNDUP(${nextPE},0)),"")`;
       put(row, left + 1, j > 0 ? linked(`$B$${13 + i}`, r.pe, peStyle) : v.source === 'history' ? formula(`IF(COUNT($G$7,$G$8,$G$6,$D$9)=4,${historyPE},"")`, r.pe, peStyle, true) : styled(r.pe, peStyle));
       put(row, left + 2, usable ? formula(priceFormula(peRef, epsRefs[j]), target.price, 28, true) : styled(null, 28));
@@ -183,7 +186,7 @@ function statisticsSheet(title, stamp, result, v) {
     stamp,
     `均值僅採有效年度：EPS ${result.summary.epsYears} 年；全年行情 ${result.summary.priceYears} 年；PE ${result.summary.peYears} 年。缺值留白，未補 0。`,
     '股價／EPS 單位：元；PE：倍。I3／I5／I7 可調整預估 EPS，A12 為共同股價；左上情境表 PE 為各年度共用設定。',
-    v.source === 'history' ? '本表保留五年有效低PE／高PE均值作端點，預期PE＝高低均值之平均。原始間距＝高低均值差÷10；大於4時減半一次並增加檔數，完整涵蓋原區間，最後進位並省略相同PE。' : '本表採原自訂 PE，依倍數由低到高排列。原始試算假設保留於「評價試算」。',
+    v.source === 'history' ? '原始高低PE均值及其平均保留。平均超過45倍時，改以45倍作估值參考、間距5倍、上下各五檔（20–70倍）；否則採原區間與間距規則。各檔完成後進位，相同PE省略。' : '本表採原自訂 PE，依倍數由低到高排列。原始試算假設保留於「評價試算」。',
     '低PE在目前股價下一列，預期PE居中，高PE在最下方。黃色為代表值；未來數字為使用者假設，報酬只計價差。',
     METHODS,
     '12 個月行情僅為涵蓋範圍檢核，不保證每日完整。跨年未還原價格可能受公司行動影響。逐年註記與摘要請見「資料檢核」。',
@@ -223,7 +226,7 @@ export function workbookSheets(snapshot, result, context = {}) {
   research.checks.forEach(c => audit.push([`${c.dataset} / ${c.key === 'benchmark' ? '0050' : snapshot.stock.id}`, c.state, c.count, c.latestDate, c.note]));
   newestFirst(research.audit).forEach(a => audit.push([a.source, a.date, a.raw?.stock_id || snapshot.stock.id, a.reason, JSON.stringify(a.raw || {})]));
   audit.push(['短線價格基準', '未還原價格；除權息與股數變動可能影響均線與價差，非含息總報酬。'], ['分析方式', '基本面依資料與固定規則自動摘要，非生成式 AI；不預測未來 EPS。']);
-  return [stats, { name: '評價試算', rows: estimates, widths: [24, 25, 22, 25, 22, 25, 22], freeze: 10, headerRow: 10 }, { name: '原始行情', rows: priceRows, widths: [18, 16, 18, 18, 18, 18, 22, 48], filter: true }, { name: '原始EPS', rows: eps, widths: [18, 16, 16, 22, 32], filter: true }, { name: '資料檢核', rows: audit, widths: [100, 22, 18, 80, 80] }, ...researchSheets(snapshot, result, model, research, { formula, styled, linked, priceFormula, yearValid, historyBounds: historyBounds("'五年統計'!") }, context.settings || {})];
+  return [stats, { name: '評價試算', rows: estimates, widths: [24, 25, 22, 25, 22, 25, 22], freeze: 10, headerRow: 10 }, { name: '原始行情', rows: priceRows, widths: [18, 16, 18, 18, 18, 18, 22, 48], filter: true }, { name: '原始EPS', rows: eps, widths: [18, 16, 16, 22, 32], filter: true }, { name: '資料檢核', rows: audit, widths: [100, 22, 18, 80, 80] }, ...researchSheets(snapshot, result, model, research, { formula, styled, linked, priceFormula, yearValid, historyBounds: historyBounds("'五年統計'!") }, context.settings || {}),institutionalSheet(snapshot,context.institutional,{formula,styled,linked})];
 }
 export function exportWorkbook(snapshot, result, context = {}) {
   const sheets = workbookSheets(snapshot, result, context);

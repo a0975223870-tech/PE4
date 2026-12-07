@@ -1,5 +1,5 @@
-import { analyze, historicalPE, mean, multiValuation, number } from './analysis.js?v=20261203-custom20';
-import { formatNumber } from './format.js?v=20261203-custom20';
+import { analyze, historicalPE, mean, multiValuation, number } from './analysis.js?v=20261207-estimates';
+import { formatNumber } from './format.js?v=20261207-estimates';
 
 export const RESEARCH_SOURCES = {
   recentPrices: 'TaiwanStockPrice', institutions: 'TaiwanStockInstitutionalInvestorsBuySell',
@@ -30,7 +30,7 @@ export function smileValuation(inputs, summary, settings = {}) {
   const unique = new Map();
   for (const row of rawRows) if (!unique.has(row.pe) || row.offset === 0) unique.set(row.pe, row);
   const rows = [...unique.values()].map(row => ({ ...row, representative: [low, center, high].includes(row.pe), zone: row.pe === center ? '預期 PE' : row.pe === low ? '低 PE' : row.pe === high ? '高 PE' : row.pe < center ? '低 PE 區間' : '高 PE 區間' }));
-  return { ...base, source, steps, low, high, center, middle, step: source === 'history' ? history.step : base.inputs.scenario.step, rawStep: source === 'history' ? history.rawStep : null, stepAdjusted: source === 'history' && history.stepAdjusted === true, rawLow: history.low, rawHigh: history.high, centerIndex: rows.findIndex(r => r.pe === center), errors, validScenario, rows, rawRows, representatives: [...new Set([low, center, high].filter(Number.isFinite))], inputs: { ...base.inputs, scenario: { ...base.inputs.scenario, center, levels: rows.map(r => r.pe) } } };
+  return { ...base, source, steps, low, high, center, middle, reference:history.reference, capped:source==='history'&&history.capped===true, referenceNote:source==='history'?history.referenceNote:'', step: source === 'history' ? history.step : base.inputs.scenario.step, rawStep: source === 'history' ? history.rawStep : null, stepAdjusted: source === 'history' && history.stepAdjusted === true, rawLow: history.low, rawHigh: history.high, centerIndex: rows.findIndex(r => r.pe === center), errors, validScenario, rows, rawRows, representatives: [...new Set([low, center, high].filter(Number.isFinite))], inputs: { ...base.inputs, scenario: { ...base.inputs.scenario, center, levels: rows.map(r => r.pe) } } };
 }
 export function smileBands(model) {
   const rows = model.rows.filter(r => Number.isFinite(r.pe));
