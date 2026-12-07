@@ -1,14 +1,13 @@
-import { API, METHODS, analyze, historicalPE, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261207-estimates';
-import { exportWorkbook } from './excel.js?v=20261207-estimates';
-import { createCalculator } from './calculator.js?v=20261207-estimates';
-import { createResearchControls } from './research-ui.js?v=20261207-estimates';
-import { formatNumber, newestFirst } from './format.js?v=20261207-estimates';
-import { reportMarkup } from './report.js?v=20261207-estimates';
-import { bindWeeklyChart } from './weekly-chart.js?v=20261207-estimates';
-import { createInstitutionReferences } from './institutional-ui.js?v=20261207-estimates';
-import { forecastsForExport } from './institutional-estimates.js?v=20261207-estimates';
+import { API, METHODS, analyze, historicalPE, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261207-engine1';
+import { exportWorkbook } from './excel.js?v=20261207-engine1';
+import { createCalculator } from './calculator.js?v=20261207-engine1';
+import { createResearchControls } from './research-ui.js?v=20261207-engine1';
+import { formatNumber, newestFirst } from './format.js?v=20261207-engine1';
+import { reportMarkup } from './report.js?v=20261207-engine1';
+import { bindWeeklyChart } from './weekly-chart.js?v=20261207-engine1';
+import { createInstitutionReferences } from './institutional-ui.js?v=20261207-engine1';
 import * as storage from './storage.js';
-import {createAccount} from './account.js?v=20261207-estimates';
+import {createAccount} from './account.js?v=20261207-engine1';
 let account;
 const localStore={...storage,scope:'local'};
 const repository=()=>account?.getStore()||localStore;
@@ -51,7 +50,7 @@ const calculator = createCalculator({ getHistoryPE: () => analysis?.summary, onC
   else inputTimer = setTimeout(() => { if (active === snapshot) persist(snapshot); }, 500);
 } });
 const researchControls = createResearchControls({ getSnapshot: () => active, getResult: () => analysis, request: fm, repaint: () => { calculator.render(); if (document.body.dataset.view === 'report') renderFullReport(); } });
-const institutionReferences = createInstitutionReferences({ getSnapshot: () => active, getInputs: () => calculator.getInputs() });
+const institutionReferences = createInstitutionReferences({ getSnapshot: () => active, getInputs: () => calculator.getInputs(),getAuthHeaders:()=>account?.getSearchHeaders()||Promise.resolve({}),applyEPS:({stockId,index,year,value})=>active?.stock.id===stockId&&calculator.applyForecastEPS(index,value,year) });
 const lastFullYear = taipeiYear() - 1;
 const phoneLayout = matchMedia('(max-width: 700px)');
 function positionStatistics() {
@@ -265,7 +264,7 @@ $('export-excel').onclick = async () => {
   button.textContent = '準備分析中…';
   toast('正在準備Excel與補充分析資料…');
   try {
-    const [context, institutional] = await Promise.all([researchControls.prepare(snapshot, result),forecastsForExport(snapshot)]);
+    const [context, institutional] = await Promise.all([researchControls.prepare(snapshot, result),institutionReferences.forExport(snapshot)]);
     context.institutional=institutional;
     if(epoch!==storageEpoch)return;
     download(exportWorkbook(snapshot, result, context), name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

@@ -1,6 +1,6 @@
-import { DEFAULT_SCENARIO, generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261207-estimates';
-import { smileBands, smileValuation } from './research.js?v=20261207-estimates';
-import { formatNumber, newestFirst } from './format.js?v=20261207-estimates';
+import { DEFAULT_SCENARIO, generatePEs, multiValuation, normalizeInputs, number } from './analysis.js?v=20261207-engine1';
+import { smileBands, smileValuation } from './research.js?v=20261207-engine1';
+import { formatNumber, newestFirst } from './format.js?v=20261207-engine1';
 const $ = id => document.getElementById(id);
 const fmt = formatNumber;
 const pct = n => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${fmt(n * 100, 1)}%` : '—';
@@ -83,7 +83,10 @@ export function createCalculator({ onChange, getHistoryPE }) {
     renderSmile();
   };
   render();
-  return { getInputs: () => structuredClone(inputs), setInputs: value => {
+  return { getInputs: () => structuredClone(inputs), applyForecastEPS(index,value,year){
+    if(!inputs.forecasts[index]||inputs.forecasts[index].year!==year||!Number.isFinite(value))return false;
+    inputs.forecasts[index].eps=value;inputs.legacyForecast=false;render();onChange?.(structuredClone(inputs),true);return true;
+  }, setInputs: value => {
     inputs = normalizeInputs(value);
     const scenario = inputs.scenario, oldDefaults = generatePEs({center:50,step:5,steps:3});
     // Preview the new custom default without migrating or writing saved snapshots.

@@ -1,9 +1,9 @@
-import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261207-estimates';
-import { analyzeResearch, smileValuation } from './research.js?v=20261207-estimates';
-import { researchSheets } from './excel-research.js?v=20261207-estimates';
-import { chartFiles, chartTypes } from './excel-chart.js?v=20261207-estimates';
-import { excelNumberText, financialTextRuns, newestFirst } from './format.js?v=20261207-estimates';
-import { institutionalSheet } from './excel-institutional.js?v=20261207-estimates';
+import { API, METHODS, multiValuation, reportText } from './analysis.js?v=20261207-engine1';
+import { analyzeResearch, smileValuation } from './research.js?v=20261207-engine1';
+import { researchSheets } from './excel-research.js?v=20261207-engine1';
+import { chartFiles, chartTypes } from './excel-chart.js?v=20261207-engine1';
+import { excelNumberText, financialTextRuns, newestFirst } from './format.js?v=20261207-engine1';
+import { institutionalSheet } from './excel-institutional.js?v=20261207-engine1';
 const encoder = new TextEncoder();
 const xml = value => String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const col = index => { let n = index + 1, out = ''; while (n) { n--; out = String.fromCharCode(65 + n % 26) + out; n = Math.floor(n / 26); } return out; };

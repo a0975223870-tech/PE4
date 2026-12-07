@@ -1,30 +1,52 @@
-import {institutionForecast,loadInstitutionFeed} from './institutional-estimates.js?v=20261207-estimates';
-import {formatNumber} from './format.js?v=20261207-estimates';
+import {forecastDateWindow,institutionForecast,loadInstitutionFeed} from './institutional-estimates.js?v=20261207-engine1';
+import {formatNumber} from './format.js?v=20261207-engine1';
+import {fetchEPSReference} from './eps-cloud.js?v=20261207-engine1';
+import {EPS_LABELS,EPS_METRICS,EPS_STATUS_LABELS,namedReport,mergeNamedEstimates,chooseReport,referenceValue,revisionHistory,safeSourceUrl} from './eps-engine.js?v=20261207-engine1';
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const fmt=formatNumber;
-export function createInstitutionReferences({getSnapshot,getInputs}){
- let generation=0,context='',feed=null,pending=null,lastError='';
- function show(){
-  const snapshot=getSnapshot(),inputs=getInputs();
-  document.querySelectorAll('[data-institution-slot]').forEach(el=>{
-   const i=Number(el.dataset.institutionSlot),year=inputs.forecasts[i]?.year,current=inputs.current;
-   const model=snapshot&&feed?institutionForecast(feed,snapshot.stock.id,year):null;
-   const signature=JSON.stringify([snapshot?.stock.id,year,current,model,lastError,!!pending]);if(el.dataset.signature===signature)return;el.dataset.signature=signature;
-   const open=el.querySelector('details')?.open;
-   if(!snapshot){el.innerHTML='<span class="institution-label">法人預估參考值</span><small>開啟個股後，依民國年度查詢公開來源。</small>';return;}
-   const search=new URL('https://www.google.com/search');search.searchParams.set('q',`${snapshot.stock.id} ${snapshot.stock.name} ${Number(year)+1911} EPS 預估 券商 研究報告`);
-   const pe=model?.average>0&&current>0?current/model.average:null;
-   const status=pending&&!feed?'查詢公開參考資料中…':lastError?lastError:!year?'請先填寫民國年度':model?.count?`${year} 年 · ${model.count} 家具名機構平均`:`${year} 年尚無已核對的具名公開預估`;
-   const stale=model?.count&&Date.parse(model.asOf)-Date.parse(model.oldestDate)>90*86400000;
-   el.innerHTML=`<span class="institution-label">法人預估參考值</span><strong>${fmt(model?.average)}<small> 元／股</small></strong><small>${esc(status)}</small>${model?.count?`<small>以目前股價換算 PE：${fmt(pe)} 倍${pe===null?'（EPS須為正值）':''}</small>`:''}<details ${open?'open':''}><summary>查看機構與來源${model?.count?`（${model.count} 家）`:''}</summary>${model?.records.map(r=>`<div class="institution-source"><div><b>${esc(r.institution)}</b><strong>EPS ${fmt(r.eps)}</strong></div><small>預估資料日 ${esc(r.reportDate)}${r.reportDate!==r.verifiedAt?` · 核對 ${esc(r.verifiedAt)}`:''}</small><a href="${esc(r.sourceUrl)}" target="_blank" rel="noreferrer">${esc(r.publisher)} · ${esc(r.sourceKind)}</a></div>`).join('')||'<p>沒有明確的機構名稱、年度與 EPS，就不納入平均；目標價、實際EPS與未具名共識不代替年度預估。</p>'}${model?.count?`<p class="institution-equation">（${model.records.map(r=>fmt(r.eps)).join('＋')}）÷ ${model.count} ＝ ${fmt(model.average)} 元</p>`:''}${stale?'<p class="institution-stale">部分預估資料已超過90日，請核對是否有後續修正。</p>':''}<p>${esc(model?.coverageNote||'公開資料有覆蓋時才顯示；不足五家採實際家數。')}</p>${feed?.updatedAt?`<p>公開參考庫整理日：${esc(feed.updatedAt)}</p>`:''}${model?.rejected.length?`<p>另有 ${model.rejected.length} 筆未通過來源檢核，未列入平均。</p>`:''}<div class="institution-actions"><button type="button" class="text-button" data-refresh-institution ${pending?'disabled':''}>更新公開參考庫</button><a href="${esc(search.href)}" target="_blank" rel="noreferrer">查找 ${year||''} 年公開報告</a></div></details>`;
+const fmt=formatNumber,time=v=>{if(!v||!Number.isFinite(Date.parse(v)))return'尚未成功更新';return new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'short',hour12:false}).format(new Date(v));};
+export function createInstitutionReferences({getSnapshot,getInputs,applyEPS,getAuthHeaders=async()=>({})}){
+ let generation=0,updateId=0,context='',feed=null,feedPromise=null,feedError='',busy=false,lastMessage='',metric='median';
+ const responses=new Map(),preferences=new Map();
+ function models(snapshot=getSnapshot(),inputs=getInputs()){
+  if(!snapshot)return[];const remote=responses.get(snapshot.stock.id),reports=(remote?.reports||[]).filter(r=>r.verified&&r.stockId===snapshot.stock.id&&safeSourceUrl(r.sourceUrl)&&Date.parse(r.publishedAt)<=Date.now()&&Date.now()-Date.parse(r.publishedAt)<=365*86400000);
+  return inputs.forecasts.map((f,i)=>{
+   const legacy=mergeNamedEstimates(institutionForecast(feed,snapshot.stock.id,f.year),reports,f.year),named=namedReport(legacy,snapshot.stock),choices=[...reports,...(named.verified?[named]:[])],preferred=preferences.get(`${snapshot.stock.id}:${i}`),selected=chooseReport(choices,f.year,preferred),value=referenceValue(selected,f.year,metric);
+   const revisions=selected?.provider==='具名券商集合'?legacy.records.flatMap(r=>revisionHistory(reports,f.year,r.institution,metric)).sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)):selected?revisionHistory(choices,f.year,selected.provider,metric):[];
+   return{...legacy,index:i,selected,selectedMetric:metric,reference:value,stats:selected?.years.find(y=>y.year===f.year)||null,choices,remote,status:remote?.yearStates?.find(s=>s.year===f.year)?.status||remote?.status||(legacy.count?'cached':'not_found'),revisions,lastSuccessAt:remote?.lastSuccessAt||null};
   });
  }
- async function load(force=false){
-  if(pending&&!force)return pending;const ticket=generation;lastError='';
-  pending=loadInstitutionFeed(force).then(value=>{if(ticket===generation)feed=value;}).catch(error=>{if(ticket===generation)lastError=error.message;}).finally(()=>{if(ticket===generation){pending=null;show();}});show();return pending;
+ function sourceMarkup(m,year,open){
+  const report=m.selected,source=safeSourceUrl(report?.sourceUrl),window=forecastDateWindow();
+  const detail=report?.provider==='具名券商集合'?m.records.map(r=>`<div class="institution-source"><div><b>${esc(r.institution)}</b><strong>EPS ${fmt(r.eps)}</strong></div><small>資料日 ${esc(r.reportDate)}</small><a href="${esc(r.sourceUrl)}" target="_blank" rel="noreferrer">${esc(r.publisher)} · ${esc(r.sourceKind)}</a></div>`).join(''):report?.years.find(y=>y.year===year)?.evidence.map(s=>`<p class="eps-evidence">${esc(s)}</p>`).join('')||'<p>尚無可驗證的對應年度數值，不以搜尋摘要、目標價或實際財報EPS補估。</p>';
+  const states=m.remote?.yearStates?.map(s=>`${s.year}年：${EPS_STATUS_LABELS[s.status]||s.status}`).join('；');
+  return `<details data-eps-sources ${open?'open':''}><summary>查看資料來源與搜尋狀態</summary>${source?`<p><a href="${esc(source)}" target="_blank" rel="noreferrer">${esc(report.sourceTitle||report.provider)} · 原始來源</a></p>`:''}${detail}<p>近一年範圍：${window.from}～${window.to}。同機構同年度只取最近一筆；不同供應商與日期不混成一份共識。</p>${states?`<p>${esc(states)}</p>`:''}${m.remote?.failures?.length?`<ul class="eps-failures">${m.remote.failures.slice(0,10).map(f=>`<li>${esc(EPS_STATUS_LABELS[f.status]||f.status)} · ${esc(f.source)}：${esc(f.reason)}</li>`).join('')}</ul>`:''}${m.remote?.metrics?`<p>本次耗時 ${fmt(m.remote.metrics.latencyMs/1000)} 秒；公開來源請求 ${m.remote.metrics.requests} 次；付費搜尋 ${m.remote.metrics.paidRequests} 次。</p>`:''}<p>付費搜尋預設關閉；一般更新可使用短期快取，失敗時保留上次有效資料。</p></details>`;
  }
- document.addEventListener('click',event=>{if(event.target.closest('[data-refresh-institution]'))load(true);});
- function render(){const s=getSnapshot(),key=s?`${s.stock.id}:${s.endYear}`:'';if(context!==key){context=key;generation++;pending=null;lastError='';}show();if(s&&!feed&&!pending&&!lastError)load();}
- show();
- return {render,clear(){context='';generation++;pending=null;lastError='';show();}};
+ function historyMarkup(m,open){return `<details data-eps-history ${open?'open':''}><summary>EPS 上修及下修紀錄（${m.revisions.length}）</summary>${m.revisions.length?m.revisions.slice(0,20).map(r=>`<div class="eps-revision ${r.direction==='up'?'eps-revision-up':'eps-revision-down'}"><small>${time(r.publishedAt)} · ${esc(r.provider)} · ${EPS_LABELS[r.metric]}</small><strong>${fmt(r.previous)} → ${fmt(r.value)}（${r.direction==='up'?'上修':'下修'} ${fmt(Math.abs(r.change))} 元）</strong><small>${r.previousDate?'前次資料：'+time(r.previousDate):'前值來自同篇原文，未載前次日期'}</small><a href="${esc(r.sourceUrl)}" target="_blank" rel="noreferrer">查看原文</a></div>`).join(''):'<p>尚無同一供應商、同一年度可比對的修正紀錄；不以不同機構的數字推算上修或下修。</p>'}</details>`;}
+ function show(){
+  const snapshot=getSnapshot(),inputs=getInputs(),ms=models();
+  document.querySelectorAll('[data-institution-slot]').forEach(el=>{
+   const i=Number(el.dataset.institutionSlot),m=ms[i],year=inputs.forecasts[i]?.year,open=el.querySelector('details[data-eps-sources]')?.open,historyOpen=el.querySelector('details[data-eps-history]')?.open;
+   if(!snapshot){el.innerHTML='<span class="institution-label">法人預估參考值（近一年）</span><small>開啟個股後可更新、切換統計或手動套用。</small>';return;}
+   const report=m.selected,value=m.reference,pe=value>0&&inputs.current>0?inputs.current/value:null,providers=[...new Set(m.choices.filter(r=>r.years.some(y=>y.year===year)).map(r=>r.provider))],canApply=Number.isFinite(value)&&!!applyEPS;
+   const status=busy?'正在更新法人預估 EPS…':EPS_STATUS_LABELS[m.status]||'資料來源尚未驗證';
+   el.innerHTML=`<span class="institution-label">法人預估參考值（近一年）</span><div class="eps-metric-switch" role="group" aria-label="${year||''}年參考統計">${EPS_METRICS.map(k=>`<button type="button" data-eps-metric="${k}" aria-pressed="${metric===k}">${EPS_LABELS[k]}</button>`).join('')}</div><strong>${fmt(value)}<small> 元／股</small></strong><small>${year||'未填年度'} 年 · ${EPS_LABELS[metric]} · ${esc(status)}</small>${report?`<small>${esc(report.provider)} · ${report.type==='consensus'?`綜合共識${report.analystCount?`（${report.analystCount}位分析師）`:''}`:`${report.provider==='具名券商集合'?m.count:1}家具名機構，非全市場共識`}</small><small>參考EPS對應 PE：${fmt(pe)} 倍${pe===null?'（股價或EPS不適用）':''}</small><small>資料發布：${time(report.publishedAt)}</small>`:''}<small>最後成功更新：${m.lastSuccessAt?time(m.lastSuccessAt):feed?.updatedAt?esc(feed.updatedAt)+'（公開參考庫日期）':'尚未成功更新'}</small>${m.remote?.attemptedAt?`<small>本次查詢：${time(m.remote.attemptedAt)}</small>`:''}${providers.length>1?`<label class="eps-source-picker">參考來源<select data-eps-source="${i}"><option value="">自動選用（優先綜合共識）</option>${providers.map(p=>`<option value="${esc(p)}" ${preferences.get(`${snapshot.stock.id}:${i}`)===p?'selected':''}>${esc(p)}</option>`).join('')}</select></label>`:''}<button type="button" class="button eps-apply" data-eps-apply="${i}" data-eps-year="${year}" ${canApply?'':'disabled'}>套用${year||''}年自行預估 EPS${canApply?' · '+fmt(value)+'元':''}</button><small>只有按下套用，才會更改你的自行預估 EPS。</small>${i===0?`<div class="eps-update-actions"><button type="button" class="button" data-eps-update="normal" ${busy?'disabled':''}>更新法人預估 EPS<small>一般更新 · 查詢與快取</small></button><button type="button" class="button" data-eps-update="deep" ${busy?'disabled':''}>深度搜尋<small>擴大條件與備援來源</small></button></div><button type="button" class="text-button" data-eps-update="missing" ${busy?'disabled':''}>補查缺漏年度</button>`:''}${lastMessage?`<p class="eps-action-status" role="status">${esc(lastMessage)}</p>`:''}${feedError?`<p class="institution-stale">${esc(feedError)}</p>`:''}${sourceMarkup(m,year,open)}${historyMarkup(m,historyOpen)}`;
+  });
+ }
+ async function loadFeed(){if(!feedPromise)feedPromise=loadInstitutionFeed().then(v=>{feed=v;feedError='';}).catch(e=>{feedError=e.message;feedPromise=null;});await feedPromise;show();}
+ async function update(mode='normal'){
+  const snapshot=getSnapshot();if(!snapshot||busy)return;const ticket=generation,operation=++updateId,stockId=snapshot.stock.id,ms=models();let years=getInputs().forecasts.map(f=>f.year).filter(Boolean);
+  if(mode==='missing'){years=ms.filter(m=>!m.selected||m.selected.type!=='consensus').map(m=>m.year).filter(Boolean);if(!years.length){lastMessage='目前三個年度皆已有綜合共識，可使用一般更新。';show();return;}}
+  busy=mode!=='cached';lastMessage=busy?'正在查詢年度預估；既有 EPS 保留。':'';show();
+  try{const result=await fetchEPSReference(snapshot,{mode,years,headers:await getAuthHeaders()});if(ticket!==generation||operation!==updateId)return;const previous=responses.get(stockId),old=previous?.reports||[],merged=new Map([...old,...result.reports].map(r=>[`${r.provider}|${r.sourceUrl}|${r.publishedAt}`,r]));responses.set(stockId,{...result,reports:[...merged.values()]});lastMessage=mode==='cached'?'':`${EPS_STATUS_LABELS[result.status]||result.status}，自行預估 EPS 保持原值。`;}
+  catch(error){if(ticket===generation&&operation===updateId){const old=responses.get(stockId);responses.set(stockId,{...(old||{}),status:'connection_error',yearStates:(old?.years||years).map(year=>({year,status:old?.reports?.some(r=>r.years.some(y=>y.year===year))?'cached':'connection_error'})),failures:[...(old?.failures||[]),{source:'法人搜尋服務',status:'connection_error',reason:error.message}],reports:old?.reports||[]});lastMessage='連線未完成，保留上次有效參考資料與自行預估 EPS。';}}
+  finally{if(ticket===generation&&operation===updateId){busy=false;show();}}
+ }
+ document.addEventListener('click',event=>{
+  const metricButton=event.target.closest('[data-eps-metric]');if(metricButton){metric=metricButton.dataset.epsMetric;lastMessage='';show();return;}
+  const action=event.target.closest('[data-eps-update]');if(action){update(action.dataset.epsUpdate);return;}
+  const apply=event.target.closest('[data-eps-apply]');if(apply){const i=Number(apply.dataset.epsApply),m=models()[i],snapshot=getSnapshot();if(!snapshot||m.year!==Number(apply.dataset.epsYear)||!Number.isFinite(m.reference))return;if(applyEPS({stockId:snapshot.stock.id,index:i,year:m.year,value:m.reference})){lastMessage=`已套用 ${m.year} 年自行預估 EPS：${fmt(m.reference)} 元。`;show();}}
+ });
+ document.addEventListener('change',event=>{if(event.target.matches('[data-eps-source]')){const s=getSnapshot();if(!s)return;preferences.set(`${s.stock.id}:${event.target.dataset.epsSource}`,event.target.value||null);show();}});
+ function render(){const s=getSnapshot(),key=s?`${s.stock.id}:${s.endYear}`:'';if(context!==key){context=key;generation++;busy=false;lastMessage='';if(s)update('cached');}show();if(s&&!feed)loadFeed();}
+ show();return{render,clear(){context='';generation++;busy=false;lastMessage='';show();},async forExport(snapshot){await loadFeed();return models(snapshot,snapshot.inputs);}};
 }
