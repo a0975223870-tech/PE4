@@ -41,12 +41,12 @@ export function institutionalSheet(snapshot,models,h){
   }
   n=row([styled('目前選用法人參考（須在APP按套用才更改自行EPS）',23)]);s.merges.push(`A${n}:H${n}`);s.rowHeights[n]=36;
   row(['民國年度','參考來源','選用統計','參考EPS','參考EPS對應PE','自行預估EPS','自行EPS對應PE','最後成功更新'].map(x=>styled(x,21)));
-  const labels={median:'中位數',mean:'平均值',max:'最高值',min:'最低值'},columns={median:'C',mean:'D',max:'E',min:'F'};
+  const labels={median:'中位數',mean:'平均值',max:'最高值',min:'最低值',reported:'媒體引述值（非共識）'},columns={median:'C',mean:'D',max:'E',min:'F'};
   for(const m of selections){
    const index=forecasts.findIndex(f=>Number(f.year)===Number(m.year)),eps=`'五年統計'!$I$${3+index*2}`,targetRow=s.rows.length+1,sourceRow=consensusRows.get(m.year),named=sourceRanges.get(m.year);let selected=styled(m.reference,15);
    if(sourceRow)selected=linked(`${columns[m.selectedMetric]||'C'}${sourceRow}`,m.reference,15);
    else if(named?.count&&m.selected.provider==='具名券商集合'){const fn={median:'MEDIAN',mean:'AVERAGE',max:'MAX',min:'MIN'}[m.selectedMetric]||'MEDIAN';selected=formula(`${fn}(C${named.start}:C${named.end})`,m.reference,15,true);}
-   row([styled(m.year,19),styled(m.selected.provider,20),styled(labels[m.selectedMetric]||'中位數',20),selected,formula(`IF(AND(ISNUMBER(D${targetRow}),D${targetRow}>0,ISNUMBER($B$4),$B$4>0),$B$4/D${targetRow},"")`,m.reference>0&&inputs.current>0?inputs.current/m.reference:null,15,true),linked(eps,forecasts[index]?.eps,15),formula(`IF(AND(ISNUMBER(F${targetRow}),F${targetRow}>0,ISNUMBER($B$4),$B$4>0),$B$4/F${targetRow},"")`,forecasts[index]?.eps>0&&inputs.current>0?inputs.current/forecasts[index].eps:null,15,true),styled(m.lastSuccessAt||'公開參考庫',20)]);
+   row([styled(m.year,19),styled(m.selected.type==='reported'?m.selected.provider+' · '+m.selected.sourceUrl:m.selected.provider,20),styled(labels[m.selectedMetric]||'中位數',20),selected,formula(`IF(AND(ISNUMBER(D${targetRow}),D${targetRow}>0,ISNUMBER($B$4),$B$4>0),$B$4/D${targetRow},"")`,m.reference>0&&inputs.current>0?inputs.current/m.reference:null,15,true),linked(eps,forecasts[index]?.eps,15),formula(`IF(AND(ISNUMBER(F${targetRow}),F${targetRow}>0,ISNUMBER($B$4),$B$4>0),$B$4/F${targetRow},"")`,forecasts[index]?.eps>0&&inputs.current>0?inputs.current/forecasts[index].eps:null,15,true),styled(m.lastSuccessAt||'公開參考庫',20)]);
   }
  }
  return s;
