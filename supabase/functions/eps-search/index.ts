@@ -1,5 +1,5 @@
 import {searchEPS} from './search.js';
-import {googleSearch} from './google-eps.js';
+import {googleSearch,publicNewsCandidates,parsePublicNews,parseGoogleResult} from './google-eps.js';
 import {GEMINI_MODEL,explicitLeads,geminiRead,selectNewsUrls,geminiReadUrls} from './ai-eps.js';
 import {searchStatus} from '../../../public/eps-engine.js';
 import {PUBLIC_KEY} from './public-key.ts';
@@ -53,7 +53,7 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
  // Tavily uses its own free-only budget. No paid-provider path is enabled.
  let tavilyCount=0,usage:any=null,blocked=false;
  const tavily=Deno.env.get('TAVILY_API_KEY');
- const tavilySearch=allowPaid&&tavily?async(query:string)=>{
+ const tavilyReserve=async()=>{
   if(blocked)throw Object.assign(Error('Tavily 已停止本次搜尋'),{status:'quota_exceeded'});
   try{
    if(!usage){
@@ -68,6 +68,11 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
    if(!await budget('tavily:global:day',90,period))throw Object.assign(Error('已達全站每日 90 Credits 免費上限'),{status:'quota_exceeded'});
    if(!await budget('tavily:global:month',900,month))throw Object.assign(Error('已達全站每月 900 Credits 免費上限'),{status:'quota_exceeded'});
    tavilyCount++;
+  }catch(error){blocked=true;throw error;}
+ };
+ const tavilySearch=allowPaid&&tavily?async(query:string)=>{
+  await tavilyReserve();
+  try{
    const r=await fetch('https://api.tavily.com/search',{method:'POST',headers:{Authorization:'Bearer '+tavily,'Content-Type':'application/json'},redirect:'error',body:JSON.stringify({query,search_depth:'basic',auto_parameters:false,max_results:8,include_answer:false,include_raw_content:false,include_usage:true}),signal:AbortSignal.timeout(10000)});
    if(!r.ok)throw Object.assign(Error('Tavily 搜尋 HTTP '+r.status),{status:[429,432,433].includes(r.status)?'quota_exceeded':'connection_error'});
    const json=await r.json();
@@ -85,10 +90,25 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
   }});
   for(const year of years)googleAttempts[String(year)]=attemptedAt;
  }
- const fallbackYears=years.filter(year=>!google.leads.some((x:any)=>x.year===year));
+ const publicLeads:any[]=[];
+ let extractRequests=0,extractCount=0;
+ const missingGoogle=years.filter(year=>!google.leads.some((x:any)=>x.year===year));
+ const newsCandidates=publicNewsCandidates([...(google.links||[]),...(old?.payload?.discoveryLinks||[])],stock,missingGoogle);
+ // Search discovery and news reading are distinct. Use the documented basic Extract API, with one credit reserved within the existing Tavily ceiling.
+ if(allowPaid&&tavily&&missingGoogle.length&&newsCandidates.length&&Date.now()-lookupStarted<30000){
+  try{
+   await tavilyReserve();extractRequests=1;
+   const response=await fetch('https://api.tavily.com/extract',{method:'POST',headers:{Authorization:'Bearer '+tavily,'Content-Type':'application/json'},redirect:'error',body:JSON.stringify({urls:newsCandidates.map((x:any)=>x.url),extract_depth:'basic',format:'markdown',include_images:false,include_usage:true,timeout:8}),signal:AbortSignal.timeout(10000)});
+   if(!response.ok)throw Object.assign(Error('Tavily 原文讀取 HTTP '+response.status),{status:[429,432,433].includes(response.status)?'quota_exceeded':'connection_error'});
+   const result=await response.json();if(result.usage?.credits!==undefined&&(!Number.isFinite(result.usage.credits)||result.usage.credits>1)){blocked=true;throw Object.assign(Error('Tavily 原文讀取額度異常'),{status:'quota_exceeded'});}
+   const articles=Array.isArray(result.results)?result.results:[];extractCount=articles.length;
+   publicLeads.push(...parsePublicNews(articles,newsCandidates,stock,years));
+  }catch(error){google.failures.push({source:'Tavily 公開新聞原文',status:(error as any)?.status||'connection_error',reason:'原文讀取暫時無法完成，繼續其他搜尋。'});}
+ }
+ const fallbackYears=years.filter(year=>![...google.leads,...publicLeads].some((x:any)=>x.year===year));
  let found:any;
  if(!fallbackYears.length)found={stock,years,reports:[],status:'unverified',failures:[],queries:[],discoveryLinks:[],evidenceInputs:[],attemptedAt,metrics:{requests:0,latencyMs:0,paidRequests:0,searchApiCost:0}};
- else try{found=await searchEPS({stock,years:fallbackYears,mode,maxRequests:google.requests?18:mode==='deep'||mode==='missing'?30:18,tavilySearch,priorReports:mode==='normal'?[]:prior,cachedDiscovery:[...(google.links||[]),...(old?.payload?.discoveryLinks||[])]});}catch(error){found={stock,years,reports:[],status:'connection_error',failures:[{source:'搜尋服務',status:'connection_error',reason:'公開搜尋暫時無法完成'}],queries:[],attemptedAt,metrics:{requests:0,latencyMs:0,paidRequests:0,searchApiCost:0}};}
+ else try{found=await searchEPS({stock,years:fallbackYears,mode,maxRequests:google.requests?10:mode==='deep'||mode==='missing'?24:14,tavilySearch,priorReports:mode==='normal'?[]:prior,cachedDiscovery:[...(google.links||[]),...(old?.payload?.discoveryLinks||[])]});}catch(error){found={stock,years,reports:[],status:'connection_error',failures:[{source:'搜尋服務',status:'connection_error',reason:'公開搜尋暫時無法完成'}],queries:[],attemptedAt,metrics:{requests:0,latencyMs:0,paidRequests:0,searchApiCost:0}};}
  found.attemptedAt=attemptedAt;
  found.failures=[...google.failures,...(found.failures||[])];
  found.queries=[...(google.query?[{provider:'SerpApi Google',query:google.query}]:[]),...(found.queries||[])];
@@ -96,21 +116,22 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
  found.evidenceInputs=[...google.inputs,...(found.evidenceInputs||[])];
  found.googleStatus=!googleReady()?'setup_required':!allowPaid?'login_required':google.leads.length?'ready':google.failures.length?'fallback':google.overview?'no_match':'no_overview';
  found.metrics.serpapiRequests=google.requests;found.metrics.googleOverview=google.overview;
- found.metrics.googleLeadCount=google.leads.length;
+ found.metrics.googleLeadCount=google.leads.length;found.metrics.newsExtractRequests=extractRequests;found.metrics.newsExtractCount=extractCount;found.metrics.newsLeadCount=publicLeads.length;
  found.metrics.latencyMs=Date.now()-lookupStarted;
 
  // AI is supplementary: retain deterministic results and prior data on errors.
  // Only bounded public excerpts are sent, never user snapshots or credentials.
  const evidence=found.evidenceInputs||[];delete found.evidenceInputs;
- const missing=fallbackYears.filter(year=>![...prior,...found.reports].some((r:any)=>r.verified&&r.years.some((y:any)=>y.year===year&&[y.mean,y.median,y.min,y.max,y.reportedValue].some(Number.isFinite))));
+ const deterministic=[...google.leads,...publicLeads,...(found.publicLeads||[]),...explicitLeads(evidence,fallbackYears,stock)];delete found.publicLeads;
+ const missing=fallbackYears.filter(year=>!deterministic.some((x:any)=>x.year===year)&&![...prior,...found.reports].some((r:any)=>r.verified&&r.years.some((y:any)=>y.year===year&&[y.mean,y.median,y.min,y.max,y.reportedValue].some(Number.isFinite))));
  const publicLinks=[...(found.discoveryLinks||[]),...(old?.payload?.discoveryLinks||[])];
  const urlCandidates=selectNewsUrls(publicLinks,stock,missing);
- let aiStatus='not_needed',aiRequests=0,aiLeads=[...google.leads,...explicitLeads(evidence,missing,stock)];
+ let aiStatus='not_needed',aiRequests=0,aiLeads=deterministic;
  if(missing.length){
   if(!geminiReady())aiStatus='setup_required';
   else if(!allowPaid)aiStatus='login_required';
   else if(!evidence.length&&!urlCandidates.length)aiStatus='no_evidence';
-  else if(Date.now()-lookupStarted>65000)aiStatus='unavailable';
+  else if(Date.now()-lookupStarted>30000)aiStatus='unavailable';
   else {
    try{
     const period=today(),month=period.slice(0,7);
@@ -135,7 +156,7 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
  found.aiStatus=aiStatus;found.aiConfigured=geminiReady();found.metrics.aiRequests=aiRequests;found.metrics.aiUrlCandidates=urlCandidates.length;found.metrics.aiEvidenceInputs=evidence.length;
  found.metrics.latencyMs=Math.max(found.metrics.latencyMs||0,Date.now()-Date.parse(found.attemptedAt));
  found.metrics.paidRequests=0;found.metrics.tavilyCreditsReserved=tavilyCount;found.metrics.searchApiCost=0;
- const resultFailures=found.failures.filter((f:any)=>!['Tavily 免費搜尋','Gemini AI 閱讀','SerpApi 免費搜尋','Google AI 摘要'].includes(f.source));
+ const resultFailures=found.failures.filter((f:any)=>!['Tavily 免費搜尋','Gemini AI 閱讀','SerpApi 免費搜尋','Google AI 摘要','Tavily 公開新聞原文'].includes(f.source));
  for(const r of found.reports){const reportId=await hash(JSON.stringify([r.stockId,r.provider,r.publishedAt,r.sourceUrl,r.years]));await db('pe_eps_reports?on_conflict=report_id',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify({report_id:reportId,stock_id:stock.id,provider:r.provider,published_at:r.publishedAt,obtained_at:r.obtainedAt,payload:r})});}
  for(const year of years)yearAttempts[String(year)]=found.attemptedAt;
  found.yearAttempts=yearAttempts;found.googleAttempts=googleAttempts;
