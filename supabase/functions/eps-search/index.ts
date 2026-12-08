@@ -7,30 +7,48 @@ const cors={'Access-Control-Allow-Origin':'https://a0975223870-tech.github.io','
 async function db(path:string,options:any={}){const r=await fetch(`${API}/rest/v1/${path}`,{...options,headers:{apikey:KEY,Authorization:`Bearer ${KEY}`,'Content-Type':'application/json',Prefer:'return=representation',...options.headers}});if(!r.ok)throw Error(`參考庫讀寫失敗（${r.status}）`);const body=await r.text();return body?JSON.parse(body):null;}
 const hash=async(s:string)=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-async function budget(bucket:string,limit:number){return await db('rpc/pe_eps_take_budget',{method:'POST',body:JSON.stringify({p_bucket:bucket,p_period:today(),p_limit:limit})});}
+async function budget(bucket:string,limit:number,period=today()){return await db('rpc/pe_eps_take_budget',{method:'POST',body:JSON.stringify({p_bucket:bucket,p_period:period,p_limit:limit})});}
 async function limits(){return(await db('pe_eps_config?name=eq.limits&select=value'))[0].value;}
 async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=false){
  const settings=await limits(),old=(await db(`pe_eps_cache?stock_id=eq.${stock.id}&select=*`))[0];
  const prior=(await db(`pe_eps_reports?stock_id=eq.${stock.id}&select=payload&order=published_at.desc&limit=150`)).map((r:any)=>r.payload).filter((r:any)=>Date.parse(r.publishedAt)<=Date.now()&&Date.now()-Date.parse(r.publishedAt)<=365*86400000);
  if(mode==='cached'||(mode==='normal'&&old?.successful_at&&years.every(y=>prior.some((r:any)=>r.years.some((f:any)=>f.year===y)))&&Date.now()-Date.parse(old.attempted_at||0)<settings.cache_minutes*60000))return{...(old?.payload||{stock,years,reports:prior,failures:[]}),years,reports:prior,status:prior.length?'cached':old?.payload?.status||'not_found',yearStates:years.map(year=>({year,status:prior.some((r:any)=>r.years.some((f:any)=>f.year===year))?'cached':old?.payload?.yearStates?.find((s:any)=>s.year===year)?.status||'not_found'})),lastSuccessAt:old?.successful_at||null,cached:true,metrics:{requests:0,paidRequests:0,searchApiCost:0,latencyMs:0}};
  if(!await budget('global:free',settings.daily_free_runs)||!await budget('actor:'+actor,settings.actor_daily_runs))return{stock,years,reports:prior,status:'quota_exceeded',cached:!!prior.length,lastSuccessAt:old?.successful_at||null,failures:[{source:'搜尋額度',status:'quota_exceeded',reason:'已達今日更新上限，保留上次有效資料'}]};
- let paidCount=0;const brave=Deno.env.get('BRAVE_SEARCH_API_KEY'),tavily=Deno.env.get('TAVILY_API_KEY');
- const paidSearch=allowPaid&&(brave||tavily)?async(query:string)=>{
-  if(!await budget('global:paid',settings.daily_paid_requests))throw Object.assign(Error('付費搜尋額度未啟用或今日額度用盡'),{status:'quota_exceeded'});paidCount++;
-  const r=brave?await fetch('https://api.search.brave.com/res/v1/web/search?'+new URLSearchParams({q:query,count:'8'}),{headers:{'X-Subscription-Token':brave},signal:AbortSignal.timeout(8000)}):await fetch('https://api.tavily.com/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:tavily,query,max_results:8,search_depth:'basic',include_raw_content:false}),signal:AbortSignal.timeout(8000)});
-  if(!r.ok)throw Object.assign(Error(`搜尋API HTTP ${r.status}`),{status:r.status===429?'quota_exceeded':'connection_error'});const json=await r.json();return brave?json.web?.results||[]:json.results||[];
+ // Tavily uses its own free-only budget. No paid-provider path is enabled.
+ let tavilyCount=0,usage:any=null,blocked=false;
+ const tavily=Deno.env.get('TAVILY_API_KEY');
+ const tavilySearch=allowPaid&&tavily?async(query:string)=>{
+  if(blocked)throw Object.assign(Error('Tavily 已停止本次搜尋'),{status:'quota_exceeded'});
+  try{
+   if(!usage){
+    const u=await fetch('https://api.tavily.com/usage',{headers:{Authorization:'Bearer '+tavily},redirect:'error',signal:AbortSignal.timeout(6000)});
+    if(!u.ok)throw Object.assign(Error('Tavily 用量驗證失敗 HTTP '+u.status),{status:u.status===429?'quota_exceeded':'connection_error'});
+    usage=await u.json();
+   }
+   const a=usage?.account,k=usage?.key;
+   // Null PAYGO limit is unknown, not proof of disabled billing. Only permit a confirmed free plan with zero PAYGO usage, known remaining free credits, and a 100-credit buffer plus pre-reserved quotas. Positive or unknown non-null PAYGO limits are blocked.
+   if(!a||!k||String(a.current_plan).toLowerCase()!=='researcher'||(a.paygo_limit!==0&&a.paygo_limit!==null)||a.paygo_usage!==0||!Number.isInteger(a.plan_usage)||a.plan_usage<0||!Number.isFinite(a.plan_limit)||a.plan_limit!==1000||a.plan_usage+tavilyCount>=900||!Number.isFinite(k.usage)||(k.limit!==null&&k.limit!==undefined&&(!Number.isFinite(k.limit)||k.usage+tavilyCount>=k.limit)))throw Object.assign(Error('Tavily 免費方案或超額付費狀態未通過驗證，已停止搜尋'),{status:'quota_exceeded'});
+   const period=today(),month=period.slice(0,7);
+   if(!await budget('tavily:global:month',900,month)||!await budget('tavily:global:day',30,period)||!await budget('tavily:actor:'+actor,6,period))throw Object.assign(Error('Tavily 免費搜尋額度已達上限'),{status:'quota_exceeded'});
+   tavilyCount++;
+   const r=await fetch('https://api.tavily.com/search',{method:'POST',headers:{Authorization:'Bearer '+tavily,'Content-Type':'application/json'},redirect:'error',body:JSON.stringify({query,search_depth:'basic',auto_parameters:false,max_results:8,include_answer:false,include_raw_content:false,include_usage:true}),signal:AbortSignal.timeout(10000)});
+   if(!r.ok)throw Object.assign(Error('Tavily 搜尋 HTTP '+r.status),{status:[429,432,433].includes(r.status)?'quota_exceeded':'connection_error'});
+   const json=await r.json();
+   if(json.usage?.credits!==undefined&&json.usage.credits!==1)throw Object.assign(Error('Tavily 單次額度異常，已停止'),{status:'quota_exceeded'});
+   return Array.isArray(json.results)?json.results:[];
+  }catch(error){blocked=true;throw error;}
  }:null;
  let found;
- try{found=await searchEPS({stock,years,mode,maxRequests:mode==='deep'?30:18,paidSearch});}catch(error){found={stock,years,reports:[],status:'connection_error',failures:[{source:'搜尋服務',status:'connection_error',reason:String(error)}],queries:[],attemptedAt:new Date().toISOString(),metrics:{requests:0,latencyMs:0,paidRequests:0,searchApiCost:0}};}
- found.metrics.paidRequests=paidCount;found.metrics.searchApiCost=paidCount?null:0;
+ try{found=await searchEPS({stock,years,mode,maxRequests:mode==='deep'?30:18,tavilySearch});}catch(error){found={stock,years,reports:[],status:'connection_error',failures:[{source:'搜尋服務',status:'connection_error',reason:String(error)}],queries:[],attemptedAt:new Date().toISOString(),metrics:{requests:0,latencyMs:0,paidRequests:0,searchApiCost:0}};}
+ found.metrics.paidRequests=0;found.metrics.tavilyCreditsReserved=tavilyCount;found.metrics.searchApiCost=0;
  for(const r of found.reports){const reportId=await hash(JSON.stringify([r.stockId,r.provider,r.publishedAt,r.sourceUrl,r.years]));await db('pe_eps_reports?on_conflict=report_id',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify({report_id:reportId,stock_id:stock.id,provider:r.provider,published_at:r.publishedAt,obtained_at:r.obtainedAt,payload:r})});}
  const fetched=found.reports,merged=new Map([...prior,...fetched].map((r:any)=>[`${r.provider}|${r.sourceUrl}|${r.publishedAt}`,r]));found.reports=[...merged.values()];
  const lastSuccessAt=fetched.length?found.attemptedAt:old?.successful_at||null;
  found.yearStates=years.map(year=>({year,status:fetched.some((r:any)=>r.years.some((y:any)=>y.year===year))?'fresh':prior.some((r:any)=>r.years.some((y:any)=>y.year===year))?'cached':searchStatus([], [year],found.failures)}));
  if(!fetched.length&&prior.length)found.status='cached';
- const payload={...found,lastSuccessAt,cached:found.status==='cached',paidSearchEnabled:!!paidSearch};
+ const payload={...found,lastSuccessAt,cached:found.status==='cached',paidSearchEnabled:false,tavilyEnabled:!!tavilySearch};
  await db('pe_eps_cache?on_conflict=stock_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({stock_id:stock.id,stock,years,payload,attempted_at:found.attemptedAt,successful_at:lastSuccessAt})});
- await db('pe_eps_runs',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({stock_id:stock.id,mode,status:found.status,latency_ms:found.metrics.latencyMs,requests:found.metrics.requests,paid_requests:paidCount,failures:found.failures,queries:found.queries})});
+ await db('pe_eps_runs',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({stock_id:stock.id,mode,status:found.status,latency_ms:found.metrics.latencyMs,requests:found.metrics.requests,paid_requests:0,failures:found.failures,queries:found.queries})});
  return payload;
 }
 Deno.serve(async req=>{
@@ -40,7 +58,20 @@ Deno.serve(async req=>{
  if(req.headers.get('apikey')!==PUBLIC_KEY)return response({error:'連線金鑰無效'},401);
  try{
   const text=await req.text();if(text.length>8000)return response({error:'查詢內容過長'},413);const body=JSON.parse(text),mode=['normal','deep','missing','cached','scheduled','health'].includes(body.mode)?body.mode:'normal';
-  if(mode==='health')return response({ready:true,paidSearchConfigured:!!(Deno.env.get('BRAVE_SEARCH_API_KEY')||Deno.env.get('TAVILY_API_KEY')),limits:await limits()});
+  if(mode==='health'){
+   const result:any={ready:true,paidSearchConfigured:false,tavilyConfigured:!!Deno.env.get('TAVILY_API_KEY'),tavilyLimits:{monthly:900,daily:30,actorDaily:6},limits:await limits()};
+   // Only the existing internal cron credential can request account-level diagnostics.
+   const secret=req.headers.get('x-pe-cron-secret'),key=Deno.env.get('TAVILY_API_KEY');
+   if(secret&&key){const expected=(await db('pe_eps_config?name=eq.cron_sha256&select=value'))[0]?.value;
+    if(expected&&await hash(secret)===expected){
+     const u=await fetch('https://api.tavily.com/usage',{headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(6000)});
+     result.tavilyUsageStatus=u.status;
+     if(u.ok){const v=await u.json(),a=v?.account,k=v?.key;
+      result.tavilyUsage={plan:a?.current_plan,planUsage:a?.plan_usage,planLimit:a?.plan_limit,paygoUsage:a?.paygo_usage,paygoLimit:a?.paygo_limit,keyUsage:k?.usage,keyLimit:k?.limit};}
+    }
+   }
+   return response(result);
+  }
   if(mode==='scheduled'){
    const secret=req.headers.get('x-pe-cron-secret'),expected=(await db('pe_eps_config?name=eq.cron_sha256&select=value'))[0]?.value;
    if(!secret||!expected||await hash(secret)!==expected)return response({error:'排程驗證失敗'},403);
@@ -53,6 +84,9 @@ Deno.serve(async req=>{
   let uid=null;const auth=req.headers.get('authorization');if(auth?.startsWith('Bearer eyJ')){const r=await fetch(API+'/auth/v1/user',{headers:{apikey:PUBLIC_KEY,Authorization:auth}});if(r.ok)uid=(await r.json()).id;}
   const actor=uid||await hash(req.headers.get('x-forwarded-for')?.split(',')[0]||'anonymous');
   const issuer=mode==='cached'?{id:stock.id,name:stock.id}:await publicCompany(stock.id);
-  return response(await run(issuer,years,mode,actor,!!uid));
+  const internalSecret=req.headers.get('x-pe-cron-secret');
+  const internalExpected=internalSecret?(await db('pe_eps_config?name=eq.cron_sha256&select=value'))[0]?.value:null;
+  const internal=!!(internalSecret&&internalExpected&&await hash(internalSecret)===internalExpected);
+  return response(await run(issuer,years,mode,actor,!!uid||internal));
  }catch(error){console.error('EPS search failure',String(error));return response({status:'connection_error',error:'法人搜尋服務暫時無法完成，原有有效參考資料保留。'},503);}
 });
