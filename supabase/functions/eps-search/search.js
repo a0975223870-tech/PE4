@@ -14,15 +14,15 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
  const addLink=(url,title,year,provider='一般公開搜尋')=>{
   const old=discoveryLinks.find(x=>x.url===url);
   if(old){if(year&&!old.searchYears.includes(year))old.searchYears.push(year);}
-  else if(discoveryLinks.length<18)discoveryLinks.push({url,title:cleanText(title).slice(0,180),provider,verified:false,searchYears:year?[year]:[]});
+  else if(discoveryLinks.length<36)discoveryLinks.push({url,title:cleanText(title).slice(0,180),provider,verified:false,searchYears:year?[year]:[]});
  };
  const addEvidence=raw=>{
-  if(evidenceInputs.length>=12)return;
+  if(evidenceInputs.length>=18)return;
   const item=evidenceExcerpt({...raw,stock});
   if(!item||evidenceInputs.some(x=>x.url===item.url&&x.text===item.text))return;
   evidenceInputs.push(item);
  };
- const archiveLimit=Math.min(maxRequests,Math.max(1,Math.floor(maxRequests*0.55))),keywordLimit=Math.min(maxRequests,Math.max(archiveLimit,Math.floor(maxRequests*0.8)));let phaseLimit=archiveLimit;
+ const archiveLimit=Math.min(maxRequests,Math.max(1,Math.floor(maxRequests*0.4))),keywordLimit=Math.min(maxRequests,Math.max(archiveLimit,Math.floor(maxRequests*0.65)));let phaseLimit=archiveLimit;
  async function request(url,options={}){
   if(requests>=phaseLimit)throw Object.assign(Error('本次搜尋請求上限'),{status:'quota_exceeded'});requests++;
   const u=new URL(url),res=await fetcher(u,{...options,redirect:'manual',signal:AbortSignal.timeout(6500)});
@@ -38,7 +38,7 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
    try{
     const html=c.html||await request(url),parsed=parseEPSArticle({html,url,stock,obtainedAt,publicationOverride:c.publishedAt||null});
     if(parsed.reports.length){seen.add(url);reports.push(...parsed.reports);}else {
-     if(!c.html)seen.add(url);failures.push({source:url,status:'parse_error',reason:parsed.errors.join('；')});
+     if(!c.html)seen.add(url);failures.push({source:url,status:parsed.errors.some(x=>/未找到可驗證|報導日期不在近一年|股票|標題/.test(x))?'unverified':'parse_error',reason:parsed.errors.join('；')});
      // Only the existing public publisher fetch, never new restricted sites.
      if(canonicalCnyes(url)){
       const title=cleanText(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||c.title||'');
@@ -113,7 +113,7 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
   // Accept only explicit publisher article links; do not treat Google opaque
   // identifiers or snippets as verified earnings data.
   const missing=years.filter(y=>!reports.some(r=>r.years.some(f=>f.year===y)));
-  const rssQueries=[...missing.slice().reverse().map(y=>'"'+stock.name+'" '+stock.id+' '+(y+1911)+' EPS when:1y'),'"'+stock.name+'" EPS 預估 when:1y'];
+  const rssQueries=[...missing.slice().sort((a,b)=>a-b).map(y=>'"'+stock.name+'" '+(y+1911)+' EPS when:1y'),'"'+stock.name+'" 明年 EPS when:1y','"'+stock.name+'" EPS 預估 when:1y'];
   for(const query of [...new Set(rssQueries)].slice(0,mode==='deep'||mode==='missing'?3:2)){
    if(requests>=phaseLimit-1||years.every(y=>reports.some(r=>r.years.some(f=>f.year===y))))break;
    const url=new URL('https://news.google.com/rss/search');url.searchParams.set('q',query);url.searchParams.set('hl','zh-TW');url.searchParams.set('gl','TW');url.searchParams.set('ceid','TW:zh-Hant');queries.push({provider:'Google News 公開RSS',query});
@@ -124,9 +124,10 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
      if(!matchesEPSIssuer(title,stock))continue;
      for(const link of body.matchAll(/<link\b[^>]*>([\s\S]*?)<\/link>|<a\b[^>]*href=["']([^"']+)["']/gi)){
       const raw=cleanText((link[1]||link[2]||'').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1'));
+      const date=cleanText(body.match(/<pubDate\b[^>]*>([\s\S]*?)<\/pubDate>/i)?.[1]||'');
       const safe=canonicalCnyes(raw);
-      if(safe){links.push(safe);addLink(safe,title,null);continue;}
-      try{const u=new URL(raw);if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&((u.hostname==='news.google.com'&&/^\/(?:rss\/)?articles\//.test(u.pathname))||safeSourceUrl(u.href)))addLink(u.href,title,null);}catch{}
+      if(safe){links.push(safe);addLink(safe,title,null);addEvidence({url:safe,title,text:title,kind:'headline',publishedAt:date});continue;}
+      try{const u=new URL(raw);if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&((u.hostname==='news.google.com'&&/^\/(?:rss\/)?articles\//.test(u.pathname))||safeSourceUrl(u.href))){addLink(u.href,title,null);addEvidence({url:u.href,title,text:title,kind:'headline',publishedAt:date});}}catch{}
 
      }
     }
@@ -139,18 +140,18 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
  // Recheck earlier original articles before spending optional API credits.
  const cachedArticles=cachedDiscovery.map(item=>canonicalCnyes(item?.url)).filter(Boolean);
  if(years.some(y=>!covered(y)))await articles([...new Set(cachedArticles)].slice(0,2).map(url=>({url})));
- if(tavilySearch&&requests<maxRequests&&years.some(y=>!covered(y))){
-  const missing=years.filter(y=>!covered(y)).sort((a,b)=>b-a);
+ if(tavilySearch&&years.some(y=>!covered(y))){
+  const missing=years.filter(y=>!covered(y)).sort((a,b)=>a-b);
   const cap=mode==='deep'||mode==='missing'?3:2;
   // One independent query per missing year BEFORE alternate or combined queries.
   const tasks=[...missing.map(year=>({year,english:false})),...missing.map(year=>({year,english:false,alternate:true})),...missing.map(year=>({year,english:true}))];
   let attempts=0;
   for(const task of tasks){
-   if(attempts>=cap||requests>=maxRequests||years.every(covered))break;
+   if(attempts>=cap||years.every(covered)||Date.now()-started>55000)break;
    if(covered(task.year))continue;
    attempts++;
    const year=task.year,western=year+1911;
-   const query=task.english?(stock.englishName||stock.name)+' '+stock.id+' Taiwan '+western+' EPS forecast':task.alternate?stock.name+' '+western+' 每股盈餘 券商 法人':stock.name+' '+western+' EPS 預估';
+   const query=task.english?(stock.englishName||stock.name)+' '+stock.id+' Taiwan '+western+' EPS forecast':task.alternate?stock.name+' '+stock.id+' 明年 EPS 法人':stock.name+' '+stock.id+' '+western+' EPS';
    queries.push({provider:'Tavily 免費搜尋',query,year,language:task.english?'en':'zh'});
    try{
     const results=await tavilySearch(query),candidates=[];
