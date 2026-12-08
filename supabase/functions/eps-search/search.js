@@ -1,8 +1,10 @@
 import {parseEPSArticle,safeSourceUrl,searchQueries,searchStatus,cleanText,matchesEPSIssuer} from '../../../public/eps-engine.js';
 const aliases={'3037':'Unimicron','2330':'Taiwan Semiconductor Manufacturing TSMC','2454':'MediaTek','2383':'Taiwan Union Technology','3017':'Asia Vital Components AVC','2368':'Gold Circuit Electronics','2308':'Delta Electronics','3711':'ASE Technology Holding'};
 const decodeHTML=s=>String(s).replace(/\\u([0-9a-f]{4})/gi,(_,n)=>String.fromCharCode(parseInt(n,16))).replace(/&(lt|gt|quot|apos|amp|nbsp);/g,(_,k)=>({lt:'<',gt:'>',quot:'"',apos:"'",amp:'&',nbsp:' '})[k]);
-export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilySearch=null,maxRequests=24}){
+export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilySearch=null,maxRequests=24,priorReports=[]}){
  stock={...stock,englishName:stock.englishName||aliases[stock.id]||''};const started=Date.now(),obtainedAt=new Date().toISOString(),reports=[],failures=[],queries=[],discoveryLinks=[],seen=new Set();let requests=0;
+ const hasValue=(r,y)=>r.verified&&r.years.some(f=>f.year===y&&[f.median,f.mean,f.max,f.min,f.reportedValue].some(Number.isFinite));
+ const covered=y=>[...reports,...priorReports].some(r=>hasValue(r,y));
  const archiveLimit=Math.min(maxRequests,Math.max(1,Math.floor(maxRequests*0.55))),keywordLimit=Math.min(maxRequests,Math.max(archiveLimit,Math.floor(maxRequests*0.8)));let phaseLimit=archiveLimit;
  async function request(url,options={}){
   if(requests>=phaseLimit)throw Object.assign(Error('本次搜尋請求上限'),{status:'quota_exceeded'});requests++;
@@ -97,30 +99,46 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
   }
  }
  phaseLimit=maxRequests;
- if(tavilySearch&&requests<maxRequests&&years.some(y=>!reports.some(r=>r.years.some(f=>f.year===y)))){
-  const initialMissing=years.filter(y=>!reports.some(r=>r.years.some(f=>f.year===y)));
-  const terms=[initialMissing.map(y=>String(y+1911)).join(' '),...initialMissing.map(y=>String(y+1911))];
-  for(const term of [...new Set(terms)].slice(0,mode==='deep'?3:2)){
-   if(requests>=maxRequests||years.every(y=>reports.some(r=>r.years.some(f=>f.year===y))))break;
-   const query=stock.id+' '+stock.name+' '+term+' 法人預估 EPS 每股盈餘 台股 券商研究';
-   queries.push({provider:'Tavily 免費搜尋',query});
+ if(tavilySearch&&requests<maxRequests&&years.some(y=>!covered(y))){
+  const missing=years.filter(y=>!covered(y)).sort((a,b)=>b-a);
+  const cap=mode==='deep'||mode==='missing'?3:2;
+  // One independent query per missing year BEFORE alternate or combined queries.
+  const tasks=[...missing.map(year=>({year,english:false})),...missing.map(year=>({year,english:true}))];
+  let attempts=0;
+  for(const task of tasks){
+   if(attempts>=cap||requests>=maxRequests||years.every(covered))break;
+   if(covered(task.year))continue;
+   attempts++;
+   const year=task.year,western=year+1911;
+   const query=task.english?(stock.englishName||stock.name)+' '+stock.id+' Taiwan '+western+' EPS analyst consensus earnings forecast':stock.id+' '+stock.name+' '+western+' '+year+'年 法人 EPS 預估 每股盈餘 分析師共識';
+   queries.push({provider:'Tavily 免費搜尋',query,year,language:task.english?'en':'zh'});
    try{
-    const results=await tavilySearch(query);
-    const candidates=[];
+    const results=await tavilySearch(query),candidates=[];
     for(const item of results){
-     const title=cleanText(item.title||'');if(!matchesEPSIssuer(title,stock))continue;
+     const title=cleanText(item.title||'');
      let url;try{url=new URL(item.url);}catch{continue;}
      if(url.protocol!=='https:'||url.username||url.password||url.port)continue;
-     // Other sites are discovery links only until their data rights and
-     // supported formats are verified. Never take numbers from search snippets.
-     const allowed=safeSourceUrl(url.href)||['statementdog.com','www.statementdog.com','www.richjourney.com.tw','richjourney.com.tw','www.marketscreener.com','marketscreener.com','www.tradingview.com','tw.tradingview.com','finance.yahoo.com'].includes(url.hostname);
+     const allowed=safeSourceUrl(url.href)||['statementdog.com','www.statementdog.com','www.richjourney.com.tw','richjourney.com.tw','www.marketscreener.com','marketscreener.com','www.tradingview.com','tw.tradingview.com','finance.yahoo.com','toalpha.tw','www.toalpha.tw','stockapy.com','www.stockapy.com','stockanalysis.com','www.stockanalysis.com','www.ftnn.com.tw','www.mirrormedia.mg','www.setn.com'].includes(url.hostname);
      if(!allowed)continue;
+     // Search results are NOT authoritative evidence. A generic headline
+     // may be useful as a link if its snippet explicitly identifies this issuer.
+     const titleMatches=matchesEPSIssuer(title,stock);
+     const snippet=cleanText(item.content||'').normalize('NFKC');
+     const name=String(stock.name||''),ticker=String(stock.id);
+     const explicitIdentity=name!==ticker&&name.length>0&&(snippet.includes(name+'('+ticker+')')||snippet.includes(name+' ('+ticker+')')||snippet.includes(name+'('+ticker+'-TW)'));
+     const t=title.normalize('NFKC'),titleIds=[...t.matchAll(/(?:\b(?:TPE|TWO|TPEx)\s*:\s*(\d{4,6})\b|(?:^|[^0-9A-Za-z])(\d{4,6}[A-Z]{0,2})(?:\s*[-.]\s*(?:TW|TWO)\b|(?=\s*\))))/gi)].map(m=>(m[1]||m[2]).toUpperCase());
+     if(titleIds.some(id=>id!==ticker))continue;
+     const parts=url.pathname.split('/').filter(Boolean);
+     const issuerPage=(['toalpha.tw','www.toalpha.tw','stockapy.com','www.stockapy.com'].includes(url.hostname)&&parts[0]==='stock'&&parts[1]===ticker)||(['stockanalysis.com','www.stockanalysis.com'].includes(url.hostname)&&parts[0]==='quote'&&['tpe','tpex','two'].includes(parts[1])&&parts[2]===ticker);
+     if(!titleMatches&&!explicitIdentity&&!issuerPage&&!titleIds.includes(ticker))continue;
      url.hash='';const href=url.href;
-     if(discoveryLinks.length<12&&!discoveryLinks.some(x=>x.url===href))discoveryLinks.push({title:title.slice(0,180),url:href,provider:'Tavily',verified:false});
-     if(['news.cnyes.com','m.cnyes.com','gfe-desktop.cnyes.com'].includes(url.hostname)&&safeSourceUrl(href))candidates.push({url:href});
+     const old=discoveryLinks.find(x=>x.url===href);
+     if(old){if(!old.searchYears.includes(year))old.searchYears.push(year);}
+     else if(discoveryLinks.length<18)discoveryLinks.push({title:title.slice(0,180),url:href,provider:'Tavily',verified:false,searchYears:[year]});
+     if(titleMatches&&['news.cnyes.com','m.cnyes.com','gfe-desktop.cnyes.com'].includes(url.hostname)&&safeSourceUrl(href))candidates.push({url:href});
     }
     await articles(candidates.slice(0,2));
-   }catch(e){failed('Tavily 免費搜尋',e,{query});break;}
+   }catch(e){failed('Tavily 免費搜尋',e,{query,year});break;}
   }
  }
  const distinct=new Map(reports.map(r=>[`${r.provider}|${r.sourceUrl}|${r.publishedAt}`,r]));

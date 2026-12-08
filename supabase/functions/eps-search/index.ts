@@ -39,13 +39,14 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
   }catch(error){blocked=true;throw error;}
  }:null;
  let found;
- try{found=await searchEPS({stock,years,mode,maxRequests:mode==='deep'?30:18,tavilySearch});}catch(error){found={stock,years,reports:[],status:'connection_error',failures:[{source:'搜尋服務',status:'connection_error',reason:String(error)}],queries:[],attemptedAt:new Date().toISOString(),metrics:{requests:0,latencyMs:0,paidRequests:0,searchApiCost:0}};}
+ try{found=await searchEPS({stock,years,mode,maxRequests:mode==='deep'||mode==='missing'?30:18,tavilySearch,priorReports:prior});}catch(error){found={stock,years,reports:[],status:'connection_error',failures:[{source:'搜尋服務',status:'connection_error',reason:String(error)}],queries:[],attemptedAt:new Date().toISOString(),metrics:{requests:0,latencyMs:0,paidRequests:0,searchApiCost:0}};}
  found.metrics.paidRequests=0;found.metrics.tavilyCreditsReserved=tavilyCount;found.metrics.searchApiCost=0;
  for(const r of found.reports){const reportId=await hash(JSON.stringify([r.stockId,r.provider,r.publishedAt,r.sourceUrl,r.years]));await db('pe_eps_reports?on_conflict=report_id',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify({report_id:reportId,stock_id:stock.id,provider:r.provider,published_at:r.publishedAt,obtained_at:r.obtainedAt,payload:r})});}
  const fetched=found.reports,merged=new Map([...prior,...fetched].map((r:any)=>[`${r.provider}|${r.sourceUrl}|${r.publishedAt}`,r]));found.reports=[...merged.values()];
  const lastSuccessAt=fetched.length?found.attemptedAt:old?.successful_at||null;
  found.yearStates=years.map(year=>({year,status:fetched.some((r:any)=>r.years.some((y:any)=>y.year===year))?'fresh':prior.some((r:any)=>r.years.some((y:any)=>y.year===year))?'cached':searchStatus([], [year],found.failures)}));
- if(!fetched.length&&prior.length)found.status='cached';
+ if(!fetched.length&&prior.length)found.status=years.every(year=>prior.some((r:any)=>r.years.some((y:any)=>y.year===year)))?'cached':searchStatus(prior,years,found.failures);
+ else found.status=searchStatus(found.reports,years,found.failures);
  const payload={...found,lastSuccessAt,cached:found.status==='cached',paidSearchEnabled:false,tavilyEnabled:!!tavilySearch};
  await db('pe_eps_cache?on_conflict=stock_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({stock_id:stock.id,stock,years,payload,attempted_at:found.attemptedAt,successful_at:lastSuccessAt})});
  await db('pe_eps_runs',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({stock_id:stock.id,mode,status:found.status,latency_ms:found.metrics.latencyMs,requests:found.metrics.requests,paid_requests:0,failures:found.failures,queries:found.queries})});
