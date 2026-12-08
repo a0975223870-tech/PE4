@@ -32,11 +32,21 @@ function publication(html){
  if(!m)return null;raw=`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}T${(m[4]||'00').padStart(2,'0')}:${m[5]||'00'}:00+08:00`;return Number.isNaN(Date.parse(raw))?null:new Date(raw).toISOString();
 }
 const rowMetric=text=>/最高(?:值|估值)?/.test(text)?'max':/最低(?:值|估值)?/.test(text)?'min':/中位數/.test(text)?'median':/平均(?:值|數)?/.test(text)?'mean':null;
+// A plain number in a title can be a price, not a ticker. Require issuer identity.
+export function matchesEPSIssuer(title,stock){
+ const t=cleanText(title).normalize('NFKC'),id=String(stock?.id??'').toUpperCase(),name=String(stock?.name??'').normalize('NFKC').trim();
+ if(!/^\d{4,6}[A-Z]{0,2}$/.test(id))return false;
+ // Reject titles referring to a different explicit ticker or multiple issuers.
+ const tickers=[...t.matchAll(/(?:^|[^0-9A-Za-z])(\d{4,6}[A-Z]{0,2})(?:\s*[-.]\s*(?:TW|TWO)\b|(?=\s*\)))/gi)].map(m=>m[1].toUpperCase());
+ if(tickers.length)return tickers.every(v=>v===id);
+ // No explicit ticker: accept the resolved, nonnumeric issuer name in title.
+ return !!name&&name!==id&&!/^\d+$/.test(name)&&t.includes(name);
+}
 export function parseEPSArticle({html,url,stock,obtainedAt=new Date().toISOString(),publicationOverride=null}){
  const sourceUrl=safeSourceUrl(url),errors=[];if(!sourceUrl)return{reports:[],errors:['來源網址尚未驗證']};
  const title=cleanText(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'');
- const raw=articleBody(html),plain=cleanText(raw),publishedAt=publication(html)||publicationOverride,stockPattern=new RegExp(`(?:^|[^0-9])${stock.id}(?:-TW|\\.TW|[^0-9]|$)`);
- if(!stockPattern.test(title)&&!(title.includes(stock.name)&&stockPattern.test(plain.slice(0,3500))))return{reports:[],errors:['文章標的不符']};
+ const raw=articleBody(html),plain=cleanText(raw),publishedAt=publication(html)||publicationOverride;
+ if(!matchesEPSIssuer(title,stock))return{reports:[],errors:['文章標的不符：股票代號或公司名稱未通過驗證']};
  if(!publishedAt||!Number.isFinite(Date.parse(publishedAt)))return{reports:[],errors:['缺少可核對發布日期']};
  const age=Date.parse(obtainedAt)-Date.parse(publishedAt);if(age<0||age>365*86400000)return{reports:[],errors:['報導日期不在近一年範圍']};
  const providerText=title+' '+plain.slice(0,4500),provider=/Fact\s*Set/i.test(providerText)?'FactSet':/Refinitiv|LSEG/i.test(providerText)?'LSEG/Refinitiv':/Bloomberg|彭博/i.test(providerText)?'Bloomberg':null,reports=[],years=new Map();
