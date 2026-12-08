@@ -26,8 +26,8 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
     usage=await u.json();
    }
    const a=usage?.account,k=usage?.key;
-   // Fail closed if the provider cannot confirm a free account with PAYGO disabled.
-   if(!a||!k||String(a.current_plan).toLowerCase()!=='researcher'||a.paygo_limit!==0||a.paygo_usage!==0||!Number.isFinite(a.plan_usage)||!Number.isFinite(a.plan_limit)||a.plan_limit!==1000||a.plan_usage+tavilyCount>=900||!Number.isFinite(k.usage)||(k.limit!==null&&k.limit!==undefined&&(!Number.isFinite(k.limit)||k.usage+tavilyCount>=k.limit)))throw Object.assign(Error('Tavily 免費方案或超額付費狀態未通過驗證，已停止搜尋'),{status:'quota_exceeded'});
+   // Null PAYGO limit is unknown, not proof of disabled billing. Only permit a confirmed free plan with zero PAYGO usage, known remaining free credits, and a 100-credit buffer plus pre-reserved quotas. Positive or unknown non-null PAYGO limits are blocked.
+   if(!a||!k||String(a.current_plan).toLowerCase()!=='researcher'||(a.paygo_limit!==0&&a.paygo_limit!==null)||a.paygo_usage!==0||!Number.isInteger(a.plan_usage)||a.plan_usage<0||!Number.isFinite(a.plan_limit)||a.plan_limit!==1000||a.plan_usage+tavilyCount>=900||!Number.isFinite(k.usage)||(k.limit!==null&&k.limit!==undefined&&(!Number.isFinite(k.limit)||k.usage+tavilyCount>=k.limit)))throw Object.assign(Error('Tavily 免費方案或超額付費狀態未通過驗證，已停止搜尋'),{status:'quota_exceeded'});
    const period=today(),month=period.slice(0,7);
    if(!await budget('tavily:global:month',900,month)||!await budget('tavily:global:day',30,period)||!await budget('tavily:actor:'+actor,6,period))throw Object.assign(Error('Tavily 免費搜尋額度已達上限'),{status:'quota_exceeded'});
    tavilyCount++;
