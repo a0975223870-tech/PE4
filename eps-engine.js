@@ -32,11 +32,21 @@ function publication(html){
  if(!m)return null;raw=`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}T${(m[4]||'00').padStart(2,'0')}:${m[5]||'00'}:00+08:00`;return Number.isNaN(Date.parse(raw))?null:new Date(raw).toISOString();
 }
 const rowMetric=text=>/最高(?:值|估值)?/.test(text)?'max':/最低(?:值|估值)?/.test(text)?'min':/中位數/.test(text)?'median':/平均(?:值|數)?/.test(text)?'mean':null;
+// A plain number in a title can be a price, not a ticker. Require issuer identity.
+export function matchesEPSIssuer(title,stock){
+ const t=cleanText(title).normalize('NFKC'),id=String(stock?.id??'').toUpperCase(),name=String(stock?.name??'').normalize('NFKC').trim();
+ if(!/^\d{4,6}[A-Z]{0,2}$/.test(id))return false;
+ // Reject titles referring to a different explicit ticker or multiple issuers.
+ const tickers=[...t.matchAll(/(?:^|[^0-9A-Za-z])(\d{4,6}[A-Z]{0,2})(?:\s*[-.]\s*(?:TW|TWO)\b|(?=\s*\)))/gi)].map(m=>m[1].toUpperCase());
+ if(tickers.length)return tickers.every(v=>v===id);
+ // No explicit ticker: accept the resolved, nonnumeric issuer name in title.
+ return !!name&&name!==id&&!/^\d+$/.test(name)&&t.includes(name);
+}
 export function parseEPSArticle({html,url,stock,obtainedAt=new Date().toISOString(),publicationOverride=null}){
  const sourceUrl=safeSourceUrl(url),errors=[];if(!sourceUrl)return{reports:[],errors:['來源網址尚未驗證']};
  const title=cleanText(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'');
- const raw=articleBody(html),plain=cleanText(raw),publishedAt=publication(html)||publicationOverride,stockPattern=new RegExp(`(?:^|[^0-9])${stock.id}(?:-TW|\\.TW|[^0-9]|$)`);
- if(!stockPattern.test(title)&&!(title.includes(stock.name)&&stockPattern.test(plain.slice(0,3500))))return{reports:[],errors:['文章標的不符']};
+ const raw=articleBody(html),plain=cleanText(raw),publishedAt=publication(html)||publicationOverride;
+ if(!matchesEPSIssuer(title,stock))return{reports:[],errors:['文章標的不符：股票代號或公司名稱未通過驗證']};
  if(!publishedAt||!Number.isFinite(Date.parse(publishedAt)))return{reports:[],errors:['缺少可核對發布日期']};
  const age=Date.parse(obtainedAt)-Date.parse(publishedAt);if(age<0||age>365*86400000)return{reports:[],errors:['報導日期不在近一年範圍']};
  const providerText=title+' '+plain.slice(0,4500),provider=/Fact\s*Set/i.test(providerText)?'FactSet':/Refinitiv|LSEG/i.test(providerText)?'LSEG/Refinitiv':/Bloomberg|彭博/i.test(providerText)?'Bloomberg':null,reports=[],years=new Map();
@@ -56,12 +66,25 @@ export function parseEPSArticle({html,url,stock,obtainedAt=new Date().toISOStrin
  if(!reports.length){
   const firm='(?:[\\p{Script=Han}]{2,10}(?:證券|投顧|投信)|摩根士丹利|摩根大通|高盛|瑞銀|美銀|花旗|里昂|匯豐|滙豐|麥格理|野村)',yearToken='(?:20\\d{2}|1\\d{2})年(?:度)?|今年|明年|後年';
   const pattern=new RegExp(`(${firm})[^。！？]{0,40}?(?:預估|預測|估計|預期)[^。！？]{0,25}?(${yearToken})[^。！？]{0,45}?(?:EPS|每股(?:純益|盈餘|獲利))[^0-9+\\-。！？]{0,12}([+-]?\\d+(?:\\.\\d+)?)\\s*元`,'giu');
+  // Explicitly ordered multi-year EPS ranges; no inferred or missing values.
+  const namedInstitution=raw=>{const name=raw.replace(/^(?:根據|報導指出|國內|本土|據)+/u,'').trim();return !name||/某|未具名|不具名|一家|多家/.test(name)||/^(?:法人|外資|投信|投顧|證券|分析師|市場共識|外資券商|本國券商|券商)$/.test(name)?null:name;};
+  const annualValue=(year,value,evidence)=>({year,median:value,mean:value,min:value,max:value,previous:{},evidence:[evidence]});
+  const rangePattern=new RegExp('('+firm+')[^。！？；]{0,30}?(?:預估|預測|估計|預期)[^。！？；]{0,40}?((?:20\\d{2}|1\\d{2}))\\s*年?\\s*(?:至|到|[-–—～~])\\s*((?:20\\d{2}|1\\d{2}))\\s*年(?:度)?([^。！？；]{0,160}?)(?:EPS|每股(?:純益|盈餘|獲利))\\s*(?:分別(?:為|達|是)|依序(?:為|達|是))\\s*([+-]?\\d+(?:\\.\\d+)?\\s*元?(?:\\s*(?:、|，|,|及|和|與|以及)\\s*[+-]?\\d+(?:\\.\\d+)?\\s*元?){1,5})(?![\\d.])','giu');
+  const matchedRanges=[];
+  for(const match of plain.matchAll(rangePattern)){
+   const institution=namedInstitution(match[1]),from=rocYear(match[2]),to=rocYear(match[3]);
+   const nums=[...match[5].matchAll(/[+-]?\d+(?:\.\d+)?/g)].map(m=>Number(m[0]));
+   if(!institution||!from||!to||to-from<1||to-from>4||nums.length!==to-from+1||!nums.every(Number.isFinite)||/單季|累計|近四季|TTM|[QＱ][1-4]|第?[一二三四1-4]季|前[一二三四1234]季|上半年|下半年/i.test(match[0]))continue;
+   const evidence=match[0].slice(0,160),values=nums.map((v,i)=>annualValue(from+i,v,evidence));
+   reports.push({stockId:stock.id,stockName:stock.name,provider:institution,type:'named',publishedAt,sourceUrl,sourceTitle:title,obtainedAt,metric:'annual-eps',currency:'TWD',years:values,verified:true});
+   matchedRanges.push([match.index,match.index+match[0].length]);
+  }
   for(const match of plain.matchAll(pattern)){
-   if(/單季|累計|近四季|TTM|[QＱ][1-4]|第?[一二三四1-4]季|前[一二三四1234]季|上半年|下半年/i.test(match[0]))continue;
+   if(matchedRanges.some(([start,end])=>match.index>=start&&match.index<end)||/單季|累計|近四季|TTM|[QＱ][1-4]|第?[一二三四1-4]季|前[一二三四1234]季|上半年|下半年|(?:20\d{2}|1\d{2})\s*年?\s*(?:至|到|[-–—～~])\s*(?:20\d{2}|1\d{2})\s*年/i.test(match[0]))continue;
    const base=Number(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric'}).format(new Date(publishedAt)))-1911,token=match[2],year=/今年|明年|後年/.test(token)?base+(['今年','明年','後年'].indexOf(token)):rocYear(token),value=Number(match[3]);
    if(!year||!Number.isFinite(value))continue;
-   const institution=match[1].replace(/^(?:根據|報導指出|國內|本土|據)+/u,'');
-   if(/某|未具名|不具名|一家|多家/.test(institution)||!institution)continue;
+   const institution=namedInstitution(match[1]);
+   if(!institution)continue;
    reports.push({stockId:stock.id,stockName:stock.name,provider:institution,type:'named',publishedAt,sourceUrl,sourceTitle:title,obtainedAt,metric:'annual-eps',currency:'TWD',years:[{year,median:value,mean:value,min:value,max:value,previous:{},evidence:[match[0].slice(0,160)]}],verified:true});
   }
  }
