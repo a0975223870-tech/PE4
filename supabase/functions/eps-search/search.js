@@ -148,8 +148,7 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
  let keywordErrors=0;
  for(const query of [...new Set(allQueries)].slice(0,mode==='deep'||mode==='missing'?9:6)){
   if(requests>=keywordLimit||years.every(covered)||Date.now()-started>22000)break; // Reserve a separate budget for independent RSS.
-  const covered=years.filter(y=>reports.some(r=>r.years.some(f=>f.year===y)));
-  if(covered.length===years.length&&queries.length>=2)break;
+  if(years.every(covered)&&queries.length>=2)break;
   queries.push({provider:'鉅亨公開搜尋',query});
   const url=new URL('https://ess.api.cnyes.com/ess/api/v1/news/keyword');url.searchParams.set('q',query);url.searchParams.set('limit',mode==='deep'?'20':'12');url.searchParams.set('page','1');
   try{const json=JSON.parse(await request(url));keywordErrors=0;await articles(candidatesFromJSON(json));}catch(e){failed('鉅亨公開搜尋',e,{query});if(e.status==='quota_exceeded'||++keywordErrors>=2)break;}
