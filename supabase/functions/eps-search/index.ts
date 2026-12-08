@@ -14,7 +14,7 @@ const googleReady=()=>!!Deno.env.get('SERPAPI_API_KEY');
 const geminiReady=()=>!!Deno.env.get('GEMINI_API_KEY')&&Deno.env.get('GEMINI_FREE_TIER_CONFIRMED')==='true';
 async function limits(){return(await db('pe_eps_config?name=eq.limits&select=value'))[0].value;}
 // Normal opens reuse recent per-year results and retry missing years only.
-const WEEK=7*86400000,RETRY=30*60000;
+const WEEK=7*86400000,RETRY=30*60000,FORECAST_PARSER_VERSION=2;
 function recentAge(value:any,now:number){const ts=Date.parse(value||'');return Number.isFinite(ts)&&ts<=now?now-ts:Infinity;}
 function autoSearchYears(years:number[],prior:any[],leads:any[],attempts:Record<string,string>,now:number){
  return years.filter(year=>{
@@ -35,7 +35,7 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
  if(!old?.payload?.yearAttempts&&old?.attempted_at)for(const year of old.years||[])yearAttempts[String(year)]=old.attempted_at;
  const googleAttempts:Record<string,string>={};
  for(const [year,value] of Object.entries(old?.payload?.googleAttempts||{})){if(/^\d{3}$/.test(year)&&typeof value==='string'&&recentAge(value,now)<=30*86400000)googleAttempts[year]=value;}
- const due=mode==='normal'?years.filter(year=>autoSearchYears([year],prior,priorLeads,yearAttempts,now).length>0||(allowPaid&&googleReady()&&!prior.some((r:any)=>r.verified&&r.years.some((y:any)=>y.year===year))&&!googleAttempts[String(year)])):years;
+ const due=mode==='normal'?years.filter(year=>(old?.payload?.forecastParserVersion!==FORECAST_PARSER_VERSION&&!priorLeads.some((x:any)=>x.year===year)&&!prior.some((r:any)=>r.verified&&r.years.some((y:any)=>y.year===year)))||autoSearchYears([year],prior,priorLeads,yearAttempts,now).length>0||(allowPaid&&googleReady()&&!prior.some((r:any)=>r.verified&&r.years.some((y:any)=>y.year===year))&&!googleAttempts[String(year)])):years;
  if(mode==='cached'||(mode==='normal'&&!due.length)){
   const states=years.map(year=>({year,status:prior.some((r:any)=>r.years.some((f:any)=>f.year===year))?'cached':priorLeads.some((x:any)=>x.year===year)?'unverified':old?.payload?.yearStates?.find((s:any)=>s.year===year)?.status||'not_found'}));
   return{...(old?.payload||{stock,failures:[]}),years,reports:prior,aiLeads:priorLeads,status:states.every(s=>s.status==='cached')?'cached':states.some(s=>s.status==='cached')?'partial':states.some(s=>s.status==='unverified')?'unverified':'not_found',yearStates:states,yearAttempts,googleAttempts,lastSuccessAt:old?.successful_at||null,cached:true,metrics:{requests:0,paidRequests:0,searchApiCost:0,latencyMs:0,aiRequests:0,tavilyCreditsReserved:0}};
@@ -116,7 +116,7 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
  found.evidenceInputs=[...google.inputs,...(found.evidenceInputs||[])];
  found.googleStatus=!googleReady()?'setup_required':!allowPaid?'login_required':google.leads.length?'ready':google.failures.length?'fallback':google.overview?'no_match':'no_overview';
  found.metrics.serpapiRequests=google.requests;found.metrics.googleOverview=google.overview;
- found.metrics.googleLeadCount=google.leads.length;found.metrics.newsExtractRequests=extractRequests;found.metrics.newsExtractCount=extractCount;found.metrics.newsLeadCount=publicLeads.length;
+ found.metrics.googleLeadCount=google.leads.length;found.metrics.googleDiagnostics=google.diagnostics||null;found.metrics.newsExtractRequests=extractRequests;found.metrics.newsExtractCount=extractCount;found.metrics.newsLeadCount=publicLeads.length;
  found.metrics.latencyMs=Date.now()-lookupStarted;
 
  // AI is supplementary: retain deterministic results and prior data on errors.
@@ -159,7 +159,7 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
  const resultFailures=found.failures.filter((f:any)=>!['Tavily 免費搜尋','Gemini AI 閱讀','SerpApi 免費搜尋','Google AI 摘要','Tavily 公開新聞原文'].includes(f.source));
  for(const r of found.reports){const reportId=await hash(JSON.stringify([r.stockId,r.provider,r.publishedAt,r.sourceUrl,r.years]));await db('pe_eps_reports?on_conflict=report_id',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify({report_id:reportId,stock_id:stock.id,provider:r.provider,published_at:r.publishedAt,obtained_at:r.obtainedAt,payload:r})});}
  for(const year of years)yearAttempts[String(year)]=found.attemptedAt;
- found.yearAttempts=yearAttempts;found.googleAttempts=googleAttempts;
+ found.yearAttempts=yearAttempts;found.googleAttempts=googleAttempts;found.forecastParserVersion=FORECAST_PARSER_VERSION;
  const searchedYears=[...years];years=requestedYears;found.years=years;found.searchedYears=searchedYears;
  const fetched=found.reports,merged=new Map([...prior,...fetched].map((r:any)=>[`${r.provider}|${r.sourceUrl}|${r.publishedAt}`,r]));found.reports=[...merged.values()];
  const lastSuccessAt=fetched.length?found.attemptedAt:old?.successful_at||null;
@@ -188,7 +188,7 @@ Deno.serve(async req=>{
  try{
   const text=await req.text();if(text.length>8000)return response({error:'查詢內容過長'},413);const body=JSON.parse(text),mode=['normal','deep','missing','cached','scheduled','health'].includes(body.mode)?body.mode:'normal';
   if(mode==='health'){
-   const result:any={ready:true,paidSearchConfigured:false,tavilyConfigured:!!Deno.env.get('TAVILY_API_KEY'),geminiConfigured:!!Deno.env.get('GEMINI_API_KEY'),geminiEnabled:geminiReady(),geminiModel:GEMINI_MODEL,geminiLimits:{daily:15,monthly:300},tavilyLimits:{monthly:900,daily:90,actorDaily:null},authenticatedDailyRuns:120,automaticCacheDays:7,missingRetryMinutes:30,serpapiConfigured:googleReady(),serpapiLimits:{daily:16,monthly:225,maxPerLookup:2},limits:await limits()};
+   const result:any={ready:true,paidSearchConfigured:false,tavilyConfigured:!!Deno.env.get('TAVILY_API_KEY'),geminiConfigured:!!Deno.env.get('GEMINI_API_KEY'),geminiEnabled:geminiReady(),geminiModel:GEMINI_MODEL,geminiLimits:{daily:15,monthly:300},tavilyLimits:{monthly:900,daily:90,actorDaily:null},authenticatedDailyRuns:120,automaticCacheDays:7,missingRetryMinutes:30,forecastParserVersion:FORECAST_PARSER_VERSION,serpapiConfigured:googleReady(),serpapiLimits:{daily:16,monthly:225,maxPerLookup:2},limits:await limits()};
    // Only the existing internal cron credential can request account-level diagnostics.
    const secret=req.headers.get('x-pe-cron-secret'),key=Deno.env.get('TAVILY_API_KEY');
    if(secret&&key){const expected=(await db('pe_eps_config?name=eq.cron_sha256&select=value'))[0]?.value;
