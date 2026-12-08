@@ -5,7 +5,7 @@ import { createResearchControls } from './research-ui.js?v=20261207-engine1';
 import { formatNumber, newestFirst } from './format.js?v=20261207-engine1';
 import { reportMarkup } from './report.js?v=20261207-engine1';
 import { bindWeeklyChart } from './weekly-chart.js?v=20261207-engine1';
-import { createInstitutionReferences } from './institutional-ui.js?v=20261208-fallback3';
+import { createInstitutionReferences } from './institutional-ui.js?v=20261208-ai4';
 import * as storage from './storage.js';
 import {createAccount} from './account.js?v=20261207-engine1';
 let account;
