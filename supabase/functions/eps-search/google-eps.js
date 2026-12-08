@@ -85,10 +85,11 @@ function blocksOf(overview){
  }
  visit(overview?.text_blocks);return out;
 }
-export function parseGoogleResult(json,stock,years,query){
+export function parseGoogleResult(json,stock,years,query,{provider='Google 搜尋',kind='google_snippet'}={}){
  const links=[],leads=[],inputs=[],seenLinks=new Set(),seenLeads=new Set();
+ const validDate=v=>{const s=String(v||'');if(!/^\d{4}[-/]\d{2}[-/]\d{2}(?:$|T|\s)/.test(s))return null;const ts=Date.parse(s);return Number.isFinite(ts)&&ts<=Date.now()?new Date(ts).toISOString():null;};
  const link=(raw,title,provider)=>{const url=publicUrl(raw);if(!url)return null;if(!seenLinks.has(url)&&links.length<30){seenLinks.add(url);links.push({url,title:norm(title).slice(0,180)||'Google 搜尋來源',provider,verified:false,searchYears:[]});}return url;};
- const add=(pairs,url,title,kind,date=null)=>{if(!url)return;for(const p of pairs){const key=[p.year,p.eps,url].join('|');if(seenLeads.has(key))continue;seenLeads.add(key);leads.push({stockId:String(stock.id),...p,sourceUrl:url,sourceTitle:norm(title).slice(0,160),publishedAt:date,evidenceKind:kind,method:kind==='google_ai_overview'?'Google AI 摘要':'Google 搜尋摘要',verified:false});}};
+ const add=(pairs,url,title,kind,date=null)=>{if(!url)return;for(const p of pairs){const key=[p.year,p.eps,url].join('|');if(seenLeads.has(key))continue;seenLeads.add(key);leads.push({stockId:String(stock.id),...p,sourceUrl:url,sourceTitle:norm(title).slice(0,160),publishedAt:date,evidenceKind:kind,method:kind==='google_ai_overview'?'Google AI 摘要':kind==='google_snippet'?'Google 搜尋摘要':provider+'公開摘要',verified:false});}};
  const overview=json?.ai_overview,blocks=blocksOf(overview),refs=Array.isArray(overview?.references)?overview.references.slice(0,60):[];
  const byIndex=new Map(refs.map((x,i)=>[Number.isInteger(x.index)?x.index:i,x]));
  const searchUrl='https://www.google.com/search?q='+encodeURIComponent(query)+'&hl=zh-TW&gl=tw';
@@ -107,17 +108,25 @@ export function parseGoogleResult(json,stock,years,query){
  for(const r of [...refs,...(Array.isArray(json?.organic_results)?json.organic_results.slice(0,20):[])]){
   const title=norm(r.title),snippet=norm(r.snippet);
   if(!identity(title+' '+snippet,stock)||conflict(title+' '+snippet,stock))continue;
-  const url=link(r.link,title,'Google 搜尋');if(!url)continue;
-  for(const t of [title,snippet])add(forecastPairs(t,years,title),url,title,'google_snippet');
-  const item=evidenceExcerpt({url,title,text:[title,snippet].join('。'),stock,kind:'snippet'});
+  const url=link(r.link,title,provider);if(!url)continue;
+  const date=validDate(r.date||r.published_date);if(date&&Date.now()-Date.parse(date)>365*86400000)continue;
+  const ambiguous=/比較|雙雄|同業對比|對照|對比|[、]|另一家/.test(title);
+  for(const t of [title,snippet]){
+   if(ambiguous&&(!identity(t,stock)||conflict(t,stock)))continue;
+   if(t===title&&!identity(title,stock))continue;
+   add(forecastPairs(t,years,title),url,title,kind,date);
+  }
+  const item=!ambiguous?evidenceExcerpt({url,title,text:[title,snippet].join('。'),stock,kind:'snippet'}):null;
   if(item&&inputs.length<12)inputs.push(item);
  }
  // Existing extraction handles single-year explicit EPS with explicit identity.
- for(const x of explicitLeads(inputs,years,stock))add([{year:x.year,eps:x.eps}],x.sourceUrl,x.sourceTitle,'google_snippet',x.publishedAt);
+ for(const x of explicitLeads(inputs,years,stock))add([{year:x.year,eps:x.eps}],x.sourceUrl,x.sourceTitle,kind,x.publishedAt);
  return{leads:leads.slice(0,24),links,inputs,overview:blocks.length>0};
 }
 export async function googleSearch({key,stock,years,reserve,fetcher=fetch}){
- const query=stock.id+' '+stock.name+' '+years.slice().sort((a,b)=>a-b).map(y=>y+1911).join(' ')+' EPS 法人預估';
+ const ordered=years.slice().sort((a,b)=>a-b),current=Number(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric'}).format(new Date()))-1911;
+ const focus=ordered.find(y=>y>current)||ordered[0];
+ const query=stock.name+' '+stock.id+' '+(focus+1911)+' EPS 預估';
  const result={leads:[],links:[],inputs:[],overview:false,requests:0,query,failures:[]};
  async function get(path,params,timeout){
   const u=new URL('https://serpapi.com/'+path);u.searchParams.set('api_key',key);
@@ -141,9 +150,14 @@ export async function googleSearch({key,stock,years,reserve,fetcher=fetch}){
   const initial=await call({engine:'google',q:query,google_domain:'google.com.tw',gl:'tw',hl:'zh-tw',device:'desktop'});
   const parsed=parseGoogleResult(initial,stock,years,query);
   Object.assign(result,parsed);
-  if(!parsed.overview&&typeof initial.ai_overview?.page_token==='string'&&initial.ai_overview.page_token.length<=16000){
+  if(!years.every(y=>parsed.leads.some(x=>x.year===y))&&!parsed.overview&&typeof initial.ai_overview?.page_token==='string'&&initial.ai_overview.page_token.length<=16000){
    try{const more=await call({engine:'google_ai_overview',page_token:initial.ai_overview.page_token});Object.assign(result,parseGoogleResult({...initial,ai_overview:more.ai_overview||{}},stock,years,query));}
    catch(e){result.failures.push(safeFailure('Google AI 摘要',e));}
+  }else if(!years.every(y=>result.leads.some(x=>x.year===y))){
+   const missing=ordered.filter(y=>!result.leads.some(x=>x.year===y)),target=missing.find(y=>y!==focus)||missing[0];
+   const nextQuery=stock.name+' '+stock.id+' '+(target+1911)+' EPS 法人預估';
+   try{const more=await call({engine:'google',q:nextQuery,google_domain:'google.com.tw',gl:'tw',hl:'zh-tw',device:'desktop'});const extra=parseGoogleResult(more,stock,years,nextQuery);result.leads=[...new Map([...result.leads,...extra.leads].map(x=>[[x.year,x.eps,x.sourceUrl].join('|'),x])).values()].slice(0,24);result.links=[...new Map([...result.links,...extra.links].map(x=>[x.url,x])).values()].slice(0,30);result.inputs=[...result.inputs,...extra.inputs].slice(0,12);result.overview=result.overview||extra.overview;}
+   catch(e){result.failures.push(safeFailure('SerpApi 免費搜尋',e));}
   }
  }catch(e){result.failures.push(safeFailure('SerpApi 免費搜尋',e));}
  return result;
