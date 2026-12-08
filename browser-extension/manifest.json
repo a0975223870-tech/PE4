@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "PE Lab 公開 EPS 匯入",
+  "version": "1.0.0",
+  "description": "將使用者主動反白選取的 Google AI 摘要或 Yahoo 文字送至 PE Lab 本機匯入預覽。",
+  "permissions": [
+    "contextMenus"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "開啟 PE Lab 公開 EPS 匯入"
+  }
+}
