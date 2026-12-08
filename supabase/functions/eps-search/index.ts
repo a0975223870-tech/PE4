@@ -1,5 +1,5 @@
 import {searchEPS} from './search.js';
-import {GEMINI_MODEL,explicitLeads,geminiRead} from './ai-eps.js';
+import {GEMINI_MODEL,explicitLeads,geminiRead,selectNewsUrls,geminiReadUrls} from './ai-eps.js';
 import {searchStatus} from '../../../public/eps-engine.js';
 import {PUBLIC_KEY} from './public-key.ts';
 import {publicCompany} from './company.js';
@@ -47,23 +47,26 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
  // Only bounded public excerpts are sent, never user snapshots or credentials.
  const evidence=found.evidenceInputs||[];delete found.evidenceInputs;
  const missing=years.filter(year=>![...prior,...found.reports].some((r:any)=>r.verified&&r.years.some((y:any)=>y.year===year&&[y.mean,y.median,y.min,y.max,y.reportedValue].some(Number.isFinite))));
+ const publicLinks=[...(found.discoveryLinks||[]),...(old?.payload?.discoveryLinks||[])];
+ const urlCandidates=selectNewsUrls(publicLinks,stock,missing);
  let aiStatus='not_needed',aiRequests=0,aiLeads=explicitLeads(evidence,missing,stock);
  if(missing.length){
   if(!geminiReady())aiStatus='setup_required';
   else if(!allowPaid)aiStatus='login_required';
-  else if(!evidence.length)aiStatus='no_evidence';
+  else if(!evidence.length&&!urlCandidates.length)aiStatus='no_evidence';
   else {
    try{
     const period=today(),month=period.slice(0,7);
     if(!await budget('gemini:global:day',15,period)||!await budget('gemini:global:month',300,month))aiStatus='free_limit';
     else{
      aiRequests=1;
-     const suggested=await geminiRead({key:Deno.env.get('GEMINI_API_KEY')!,stock,years:missing,inputs:evidence});
+     const key=Deno.env.get('GEMINI_API_KEY')!;
+     const suggested=urlCandidates.length?await geminiReadUrls({key,stock,years:missing,links:urlCandidates}):await geminiRead({key,stock,years:missing,inputs:evidence});
      const dedup=new Map([...aiLeads,...suggested].map((x:any)=>[[x.sourceUrl,x.year,x.eps].join('|'),x]));
      aiLeads=[...dedup.values()];
      aiStatus=suggested.length?'ready':'no_match';
     }
-   }catch(error){aiStatus='unavailable';found.failures.push({source:'Gemini AI 閱讀',status:'unverified',reason:'AI 閱讀暫時無法完成，保留一般搜尋結果。'});}
+   }catch(error){aiStatus='unavailable';const message=String((error as Error)?.message||'');const safe=/^Gemini (?:URL Context )?HTTP \d{3}$/.test(message)?message:/^Gemini (?:未成功讀取指定公開網址|URL Context 回應不完整|URL Context JSON 格式異常|回應不完整|JSON 格式異常)$/.test(message)?message:'AI 閱讀暫時無法完成';found.failures.push({source:'Gemini AI 閱讀',status:'unverified',reason:safe+'，保留一般搜尋結果。'});}
   }
  }
  const leadMap=new Map<string,any>();
@@ -72,7 +75,7 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
   leadMap.set([item.sourceUrl,item.year,item.eps].join('|'),item);
  }
  found.aiLeads=[...leadMap.values()].slice(-24);
- found.aiStatus=aiStatus;found.aiConfigured=geminiReady();found.metrics.aiRequests=aiRequests;
+ found.aiStatus=aiStatus;found.aiConfigured=geminiReady();found.metrics.aiRequests=aiRequests;found.metrics.aiUrlCandidates=urlCandidates.length;found.metrics.aiEvidenceInputs=evidence.length;
  found.metrics.latencyMs=Math.max(found.metrics.latencyMs||0,Date.now()-Date.parse(found.attemptedAt));
  found.metrics.paidRequests=0;found.metrics.tavilyCreditsReserved=tavilyCount;found.metrics.searchApiCost=0;
  const resultFailures=found.failures.filter((f:any)=>f.source!=='Tavily 免費搜尋'&&f.source!=='Gemini AI 閱讀');
@@ -82,6 +85,7 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
  found.yearStates=years.map(year=>({year,status:fetched.some((r:any)=>r.years.some((y:any)=>y.year===year))?'fresh':prior.some((r:any)=>r.years.some((y:any)=>y.year===year))?'cached':searchStatus([], [year],resultFailures)}));
  if(!fetched.length&&prior.length)found.status=years.every(year=>prior.some((r:any)=>r.years.some((y:any)=>y.year===year)))?'cached':searchStatus(prior,years,resultFailures);
  else found.status=searchStatus(found.reports,years,resultFailures);
+ if(found.aiLeads.some((x:any)=>years.includes(x.year))&&!years.every(y=>found.reports.some((r:any)=>r.years.some((f:any)=>f.year===y)))){if(!found.reports.length)found.status='unverified';found.yearStates=found.yearStates.map((s:any)=>s.status!=='fresh'&&s.status!=='cached'&&found.aiLeads.some((x:any)=>x.year===s.year)?{...s,status:'unverified'}:s);}
  // Preserve earlier discovery links when a later request hits rate limits or times out.
  const linkMap=new Map<string,any>();
  for(const item of [...(old?.payload?.discoveryLinks||[]),...(found.discoveryLinks||[])]){
@@ -89,7 +93,7 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
   const previous=linkMap.get(item.url);
   linkMap.set(item.url,{...previous,...item,searchYears:[...new Set([...(previous?.searchYears||[]),...(item.searchYears||[])])]});
  }
- found.discoveryLinks=[...linkMap.values()].slice(-18);
+ found.discoveryLinks=[...linkMap.values()].slice(-36);
  const payload={...found,lastSuccessAt,cached:found.status==='cached',paidSearchEnabled:false,tavilyEnabled:!!tavilySearch,tavilyFallback:found.failures.some((f:any)=>f.source==='Tavily 免費搜尋')};
  await db('pe_eps_cache?on_conflict=stock_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({stock_id:stock.id,stock,years,payload,attempted_at:found.attemptedAt,successful_at:lastSuccessAt})});
  await db('pe_eps_runs',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({stock_id:stock.id,mode,status:found.status,latency_ms:found.metrics.latencyMs,requests:found.metrics.requests,paid_requests:0,failures:found.failures,queries:found.queries})});
