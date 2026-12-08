@@ -61,27 +61,141 @@ export function forecastPairs(text,years,heading=''){
  }
  return out.sort((a,b)=>a.year-b.year);
 }
-function blocksOf(overview){
+
+// Parse only explicit forecast cells from the search provider's own returned
+// tables or snippets. Never infer EPS from a price, PE ratio or a growth rate.
+const tableCell=v=>norm(typeof v==='object'&&v!==null?v.snippet??v.text??'':v).replace(/\*\*/g,'').replace(/^[_*]+|[_*]+$/g,'').trim();
+const yearHead=/^(?:財務)?(?:會計|財政)?(?:年度|年份|年別|年|fiscal year|year|period)$/i;
+const statusHead=/^(?:性質|類型|狀態|資料類型|實績\/預估|actual\/estimate|status|type)$/i;
+const tableForecast=/(?:預估|預測|估計|預期|共識|forecast|estimated?|consensus|projection)/i;
+const actualCell=/實際|實績|已公布|歷史|前\s*\d+\s*季|近四季|TTM|累計|第\s*[一二三四1-4]\s*季|\bQ[1-4]\b|\b[1-4]Q\b|上半年|下半年|季度|單季|actual|reported|historical|YTD/i;
+const foreignCurrency=/美元|美金|港幣|人民幣|日圓|歐元|\b(?:USD|HKD|CNY|RMB|JPY|EUR|ADR)\b|US\$|HK\$/i;
+function tableYear(v){
+ const t=tableCell(v);
+ if(actualCell.test(t))return null;
+ const m=t.match(/^(?:FY\s*)?(?:民國\s*)?(20\d{2}|1\d{2})(?:\s*年(?:度)?)?\s*(?:(?:\(|\[)?\s*(預估|預測|估計|預期|共識|E|F|est\.?|forecast|estimated?|consensus)\s*(?:\)|\])?)?$/i);
+ if(!m)return null;
+ return{year:Number(m[1])>=2000?Number(m[1])-1911:Number(m[1]),forecast:!!m[2]};
+}
+function tableEPSHeader(v){
+ const s=tableCell(v);
+ if(!s||actualCell.test(s)||foreignCurrency.test(s)||/年增|成長|變動|修正|增減|差距|差異|最高|最低|區間|百分比|中位數|本益比|目標價|股價|YoY|growth|change|revision|range|max|min|median|%/i.test(s))return false;
+ return /^(?:(?:全年|年度|法人|分析師|每股|稅後|預估|預測|估計|預期|共識|平均|annual|full.year|forecast|estimated?|consensus|average)\s*)*(?:EPS|每股(?:稅後)?(?:盈餘|純益|獲利|收益)|earnings per share)(?:\s*(?:全年|年度|預估|預測|估計|預期|共識|平均|forecast|estimated?|consensus|average|E))*\s*(?:\(\s*(?:新台幣|台幣|元(?:\/股)?|NT\$|TWD)\s*\)|元(?:\/股)?|NT\$|TWD)?$/i.test(s);
+}
+function tableNumber(v){
+ const s=tableCell(v);
+ const m=s.match(/^(?:NT\$\s*|TWD\s*)?([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:元(?:\/股)?|TWD)?$/i);
+ if(!m)return null;const n=Number(m[1].replace(/,/g,''));
+ return Number.isFinite(n)&&Math.abs(n)<=10000?n:null;
+}
+function normalizedTableRows(raw){
+ if(!Array.isArray(raw)||!raw.length)return null;
+ if(raw.every(Array.isArray))return raw;
+ if(!raw.every(v=>v&&typeof v==='object'&&!Array.isArray(v)))return null;
+ const keys=Object.keys(raw[0]).slice(0,24);
+ if(!keys.length)return null;
+ return [keys.map(k=>k.replace(/_/g,' ')),...raw.slice(0,39).filter(row=>keys.every(k=>Object.prototype.hasOwnProperty.call(row,k))).map(row=>keys.map(k=>row[k]))];
+}
+export function annualTablePairs(raw,years,heading=''){
+ raw=normalizedTableRows(raw);
+ if(!raw||raw.length<2)return [];
+ const rows=raw.slice(0,40).filter(Array.isArray).map(row=>row.slice(0,24).map(tableCell));
+ if(rows.length<2)return [];
+ const allowed=new Set(years),out=new Map(),ambiguous=new Set(),h=tableCell(heading);
+ if(foreignCurrency.test(h))return [];
+ // A general heading such as "annual EPS, forecasts and actuals" does not
+ // mark every year as a forecast. Require forecast in the row, column or
+ // narrowly scoped EPS heading; explicit actual rows always lose.
+ const forecastOnly=tableEPSHeader(h)&&tableForecast.test(h);
+ const add=(y,n)=>{
+  if(!y||!allowed.has(y.year)||n===null)return;
+  if(out.has(y.year)&&out.get(y.year)!==n)ambiguous.add(y.year);else out.set(y.year,n);
+ };
+ const header=rows[0];
+ if(header.some(v=>/^(?:股票|公司|股票代號|證券代號|ticker|company|stock|symbol|issuer)$/i.test(v)))return [];
+ const ys=header.map((v,i)=>yearHead.test(v)?i:-1).filter(i=>i>=0);
+ const es=header.map((v,i)=>tableEPSHeader(v)?i:-1).filter(i=>i>=0);
+ const st=header.findIndex(v=>statusHead.test(v));
+ if(ys.length===1&&es.length===1){
+  for(const row of rows.slice(1)){
+   if(row.length!==header.length)continue;
+   const y=tableYear(row[ys[0]]),status=st>=0?row[st]:'';
+   if(!y||actualCell.test(status)||!(y.forecast||tableForecast.test(status)||tableForecast.test(header[es[0]])||forecastOnly))continue;
+   add(y,tableNumber(row[es[0]]));
+  }
+ }
+ // Years across columns, metrics down rows. Reject tables with multiple
+ // EPS metrics rather than silently choosing an arbitrary one.
+ const yearColumns=header.map((v,i)=>({i,y:i>0?tableYear(v):null})).filter(v=>v.y);
+ const epsRows=rows.slice(1).filter(row=>row.length===header.length&&tableEPSHeader(row[0]));
+ if(yearColumns.length>=1&&epsRows.length===1&&/^(?:|項目|指標|年度|年份|metric|item|year)$/i.test(header[0])){
+  const row=epsRows[0];
+  for(const {i,y} of yearColumns)if(y.forecast||tableForecast.test(row[0])||forecastOnly)add(y,tableNumber(row[i]));
+ }
+ return [...out].filter(([year])=>!ambiguous.has(year)).map(([year,eps])=>({year,eps})).sort((a,b)=>a.year-b.year);
+}
+export function snippetTablePairs(raw,years,heading=''){
+ // cleanText() collapses newlines; retain the provider's original delimiters
+ // before normalization. Never read a number from an unlabeled table column.
+ const text=String(raw??'').normalize('NFKC').slice(0,24000).replace(/\*\*/g,'');
+ const out=new Map(),conflicts=new Set();
+ const put=pairs=>{for(const p of pairs){if(out.has(p.year)&&out.get(p.year)!==p.eps)conflicts.add(p.year);else out.set(p.year,p.eps);}};
+ const lines=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+ for(let i=0;i<lines.length;i++){
+  if(!lines[i].includes('|'))continue;
+  const cells=line=>line.replace(/^\s*\||\|\s*$/g,'').split('|').map(tableCell);
+  const head=cells(lines[i]);
+  if(!(head.some(v=>yearHead.test(v))&&head.some(tableEPSHeader))&&!head.slice(1).some(v=>tableYear(v)))continue;
+  const rows=[head];
+  for(let j=i+1;j<Math.min(i+40,lines.length);j++){
+   if(!lines[j].includes('|'))break;
+   const row=cells(lines[j]);if(row.every(v=>/^:?-+:?$/.test(v)))continue;
+   if(row.length!==head.length)break;rows.push(row);
+  }
+  put(annualTablePairs(rows,years,heading));
+ }
+ // Search snippets sometimes flatten the first two labeled columns. Accept
+ // only a literal adjacent "year | EPS(unit)" header and an explicit forecast
+ // row. Missing headers, growth columns, unmarked years and ellipses do not
+ // establish a numeric EPS value.
+ const header=/(?:^|[|。:：\s])(?:年度|年份|year)\s*(?:\|\s*|\s+)EPS\s*(?:\(\s*(?:元(?:\/股)?|NT\$|TWD)\s*\))?(?=\s|\||$)/i.exec(text);
+ if(header&&!foreignCurrency.test(heading)){
+  const tail=text.slice(header.index+header[0].length,header.index+header[0].length+3000);
+  if(/^\s*\(\s*(?:美元|美金|人民幣|港幣|USD|HKD|CNY|JPY|EUR|%)/i.test(tail))return [];
+  const row=/(?:^|[\s|])((?:20\d{2}|民國\s*1\d{2}|1\d{2}\s*年)(?:\s*年)?\s*(?:預估|預測|估計|預期|共識|E|F|forecast|estimate))\s*(?:\|\s*|\s+)((?:NT\$\s*)?[+-]?\d+(?:\.\d+)?(?:\s*元)?)(?![\d.%])(?=\s|\||$)/gi;
+  // Ensure the remaining header is not another EPS descriptor attached to
+  // the first column label, such as EPS 年增率 or EPS 成長率.
+  if(!/^\s*(?:年增|成長|增減|變動|修正|YoY|growth|change|%)/i.test(tail)&&!foreignCurrency.test(tail)){
+   for(const m of tail.matchAll(row)){const y=tableYear(m[1]),n=tableNumber(m[2]);if(y?.forecast&&years.includes(y.year)&&n!==null)put([{year:y.year,eps:n}]);}
+  }
+ }
+ return [...out].filter(([year])=>!conflicts.has(year)).map(([year,eps])=>({year,eps})).sort((a,b)=>a.year-b.year);
+}
+
+function blocksOf(overview,stock,years){
  const out=[];
  function visit(nodes,inherited='',inheritedRefs=[],depth=0){
   if(depth>5||!Array.isArray(nodes))return;
-  let heading=inherited;
+  let heading=inherited,previous=null;
   for(const x of nodes.slice(0,40)){
-   if(!x||out.length>=60)break;
+   if(!x||out.length>=80)break;
    const own=Array.isArray(x.reference_indexes)?x.reference_indexes.filter(Number.isInteger):[],refs=own.length?own:inheritedRefs;
    const title=norm(x.title||''),snippet=norm(x.snippet||'');
-   if(x.type==='heading'){heading=snippet||title;continue;}
-   const local=title||heading;
+   if(x.type==='heading'){heading=[inherited,snippet||title].filter(Boolean).join(' ');previous=null;continue;}
+   const local=[heading,title].filter(Boolean).join(' ');
    if(snippet||title)out.push({text:[title,snippet].filter(Boolean).join(' '),heading,refs});
    if(Array.isArray(x.list))visit(x.list,local,refs,depth+1);
    if(Array.isArray(x.text_blocks))visit(x.text_blocks,local,refs,depth+1);
-   if(Array.isArray(x.table)&&x.table.length>=2){
-    const table=x.table.slice(0,16),header=Array.isArray(table[0])?table[0].map(norm):[];
-    const y=header.findIndex(v=>/年度|年份|year/i.test(v)),e=header.findIndex(v=>eps.test(v)&&!excluded.test(v));
-    if(y>=0&&e>=0&&forecast.test(header[e]+' '+local)&&!header.some(v=>/公司|股票|代號|ticker|company/i.test(v))){
-     for(const row of table.slice(1)){if(!Array.isArray(row))continue;const year=norm(row[y]),value=norm(row[e]);if(new RegExp('^'+yr+'年?$').test(year)&&new RegExp('^'+number+'\\s*(?:元|元/股)?$').test(value))out.push({text:year+' 預估EPS為'+value.replace(/元(?:\/股)?$/,'')+'元',heading:local,refs});}
-    }
+   const rows=normalizedTableRows(x.table)||normalizedTableRows(x.detailed)||normalizedTableRows(x.formatted);
+   if(rows){
+    // Only borrow context from an immediately preceding forecast paragraph
+    // naming the requested stock, not from the query or unrelated references.
+    const scoped=previous&&identity(previous.text,stock)&&eps.test(previous.text)&&tableForecast.test(previous.text)&&!conflict(previous.text,stock)?previous.text:'';
+    const tableHeading=[local,scoped].filter(Boolean).join(' ');
+    const pairs=annualTablePairs(rows,years,local);
+    if(pairs.length)out.push({text:local,heading:tableHeading,refs,pairs});
    }
+   previous=snippet||title?{text:[title,snippet].filter(Boolean).join(' ')}:null;
   }
  }
  visit(overview?.text_blocks);return out;
@@ -91,7 +205,7 @@ export function parseGoogleResult(json,stock,years,query,{provider='Google 搜�
  const validDate=v=>{const s=String(v||'');if(!/^\d{4}[-/]\d{2}[-/]\d{2}(?:$|T|\s)/.test(s))return null;const ts=Date.parse(s);return Number.isFinite(ts)&&ts<=Date.now()?new Date(ts).toISOString():null;};
  const link=(raw,title,provider)=>{const url=publicUrl(raw);if(!url)return null;if(!seenLinks.has(url)&&links.length<30){seenLinks.add(url);links.push({url,title:norm(title).slice(0,180)||'Google 搜尋來源',provider,verified:false,searchYears:[]});}return url;};
  const add=(pairs,url,title,kind,date=null)=>{if(!url)return;for(const p of pairs){const key=[p.year,p.eps,url].join('|');if(seenLeads.has(key))continue;seenLeads.add(key);leads.push({stockId:String(stock.id),...p,sourceUrl:url,sourceTitle:norm(title).slice(0,160),publishedAt:date,evidenceKind:kind,method:kind==='google_ai_overview'?'Google AI 摘要':kind==='google_snippet'?'Google 搜尋摘要':provider+'公開摘要',verified:false});}};
- const overview=json?.ai_overview,blocks=blocksOf(overview),refs=Array.isArray(overview?.references)?overview.references.slice(0,60):[];
+ const overview=json?.ai_overview,blocks=blocksOf(overview,stock,years),refs=Array.isArray(overview?.references)?overview.references.slice(0,60):[];
  const byIndex=new Map(refs.map((x,i)=>[Number.isInteger(x.index)?x.index:i,x]));
  const searchUrl='https://www.google.com/search?q='+encodeURIComponent(query)+'&hl=zh-TW&gl=tw';
  for(const b of blocks){
@@ -100,7 +214,8 @@ export function parseGoogleResult(json,stock,years,query,{provider='Google 搜�
   if(sources.some(r=>conflict(norm(r.title)+' '+norm(r.snippet),stock)))continue;
   const own=identity(b.text+' '+b.heading,stock),identified=sources.filter(r=>identity(norm(r.title)+' '+norm(r.snippet),stock));
   if(!own&&!identified.length)continue;
-  const pairs=forecastPairs(b.text,years,b.heading);
+  const pairs=b.pairs||forecastPairs(b.text,years,b.heading);
+  for(const r of (identified.length?identified:sources).slice(0,5))link(r.link,r.title,'Google AI 摘要引用');
   if(!pairs.length)continue;
   // The search result is evidence. Citation links are not independently read.
   add(pairs,searchUrl,'Google AI 摘要｜'+stock.name+'（引用文章待核對）','google_ai_overview');
@@ -116,14 +231,17 @@ export function parseGoogleResult(json,stock,years,query,{provider='Google 搜�
   for(const t of [title,snippet]){
    if(ambiguous&&(!identity(t,stock)||conflict(t,stock)))continue;
    if(t===title&&!identity(title,stock))continue;
-   add(forecastPairs(t,years,title),url,title,kind,date);
+   const pairs=forecastPairs(t,years,title);
+   if(t===snippet) pairs.push(...snippetTablePairs(r.snippet,years,title));
+   add(pairs,url,title,kind,date);
   }
+  if(!ambiguous&&identity(title+' '+snippet,stock)&&!conflict(title+' '+snippet,stock))add(annualTablePairs(r.rich_snippet_table,years,title),url,title,kind,date);
   const item=!ambiguous?evidenceExcerpt({url,title,text:[title,snippet].join('。'),stock,kind:'snippet'}):null;
   if(item&&inputs.length<12)inputs.push(item);
  }
  // Existing extraction handles single-year explicit EPS with explicit identity.
  for(const x of explicitLeads(inputs,years,stock))add([{year:x.year,eps:x.eps}],x.sourceUrl,x.sourceTitle,kind,x.publishedAt);
- return{leads:leads.slice(0,24),links,inputs,overview:blocks.length>0};
+ return{leads:leads.slice(0,24),links,inputs,overview:Array.isArray(overview?.text_blocks)&&overview.text_blocks.length>0,diagnostics:{overviewBlocks:Array.isArray(overview?.text_blocks)?overview.text_blocks.length:0,overviewTables:blocks.filter(b=>Array.isArray(b.pairs)).length,organicTables:Array.isArray(json?.organic_results)?json.organic_results.filter(r=>Array.isArray(r?.rich_snippet_table)).length:0}};
 }
 
 // Only known public news articles discovered by an authorized search API.
