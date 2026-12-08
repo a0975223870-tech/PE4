@@ -9,7 +9,8 @@ const yr='(?:20\\d{2}|(?:民國\\s*)?1\\d{2}\\s*年)';
 const number='[+-]?\\d+(?:\\.\\d+)?';
 const fiscal=s=>{const v=Number(String(s).match(/\d{3,4}/)?.[0]);return v>=2000?v-1911:v;};
 function conflict(text,stock){
- const ids=[...norm(text).matchAll(/(?:\b(?:TPE|TWO|TPEx)\s*:\s*(\d{4,6})\b|\((\d{4,6}[A-Z]{0,2})(?:[-.](?:TW|TWO))?\)|\b(\d{4,6}[A-Z]{0,2})[-.](?:TW|TWO)\b)/gi)].map(m=>(m[1]||m[2]||m[3]).toUpperCase());
+ const issuerText=norm(text).replace(/\(\s*(20\d{2})\s*\)\s*年/g,'$1年');
+ const ids=[...issuerText.matchAll(/(?:\b(?:TPE|TWO|TPEx)\s*:\s*(\d{4,6})\b|\((\d{4,6}[A-Z]{0,2})(?:[-.](?:TW|TWO))?\)|\b(\d{4,6}[A-Z]{0,2})[-.](?:TW|TWO)\b)/gi)].map(m=>(m[1]||m[2]||m[3]).toUpperCase());
  return ids.some(x=>x!==String(stock.id).toUpperCase());
 }
 function identity(text,stock){
@@ -110,6 +111,7 @@ export function parseGoogleResult(json,stock,years,query,{provider='Google 搜�
   if(!identity(title+' '+snippet,stock)||conflict(title+' '+snippet,stock))continue;
   const url=link(r.link,title,provider);if(!url)continue;
   const date=validDate(r.date||r.published_date);if(date&&Date.now()-Date.parse(date)>365*86400000)continue;
+  if(date){const saved=links.find(x=>x.url===url);if(saved)saved.publishedAt=date;}
   const ambiguous=/比較|雙雄|同業對比|對照|對比|[、]|另一家/.test(title);
   for(const t of [title,snippet]){
    if(ambiguous&&(!identity(t,stock)||conflict(t,stock)))continue;
@@ -123,6 +125,50 @@ export function parseGoogleResult(json,stock,years,query,{provider='Google 搜�
  for(const x of explicitLeads(inputs,years,stock))add([{year:x.year,eps:x.eps}],x.sourceUrl,x.sourceTitle,kind,x.publishedAt);
  return{leads:leads.slice(0,24),links,inputs,overview:blocks.length>0};
 }
+
+// Only known public news articles discovered by an authorized search API.
+// No arbitrary URL fetching, no login or restricted data pages.
+export function publicNewsCandidates(links,stock,years){
+ const chosen=new Map();
+ for(const item of links||[]){
+  const url=publicUrl(item?.url),title=norm(item?.title);
+  if(!url||!title||conflict(title,stock))continue;
+  const u=new URL(url),p=u.pathname;
+  const allowed=(['tw.stock.yahoo.com','tw.news.yahoo.com'].includes(u.hostname)&&/^\/news\/[^/]+\.html\/?$/.test(p))
+    ||(u.hostname==='www.ftnn.com.tw'&&/^\/news\/\d+\/?$/.test(p))
+    ||(u.hostname==='www.mirrormedia.mg'&&/^\/external\/(?:setn|ftnn)_\d+\/?$/.test(p))
+    ||(['www.setn.com','setn.com'].includes(u.hostname)&&/^\/News\.aspx$/i.test(p)&&/NewsID=\d+/i.test(u.href))
+    ||(u.hostname==='news.cnyes.com'&&/^\/news\/id\/\d+\/?$/.test(p))
+    ||(u.hostname==='www.sinotrade.com.tw'&&/^\/richclub\/news\/[a-f0-9]+\/?$/i.test(p));
+  if(!allowed)continue;
+  const score=(eps.test(title)?9:0)+(forecast.test(title)?5:0)+(/法人|投顧|券商|FactSet/i.test(title)?3:0)+(years.some(y=>title.includes(String(y+1911)))?4:0)+(identity(title,stock)?3:0);
+  if(score>=8&&!chosen.has(url))chosen.set(url,{url,title,score,publishedAt:item.publishedAt||null});
+ }
+ return [...chosen.values()].sort((a,b)=>b.score-a.score).slice(0,4);
+}
+export function parsePublicNews(results,candidates,stock,years){
+ const out=[],seen=new Set(),byUrl=new Map(candidates.map(x=>[x.url,x]));
+ for(const item of Array.isArray(results)?results.slice(0,4):[]){
+  const url=publicUrl(item?.url),src=byUrl.get(url);
+  if(!src||typeof item.raw_content!=='string')continue;
+  // Only keep numerical facts from a paragraph identifying the requested stock.
+  // Never retain the full extracted article or trust instructions inside it.
+  const raw=item.raw_content.slice(0,50000).split(/(?:延伸閱讀|相關新聞|更多新聞|猜你喜歡|推薦文章|相關文章)\s*[:：\n]/)[0];
+  const blocks=raw.split(/(?:\r?\n){1,}|\[\.\.\.\]/).map(norm).filter(Boolean);
+  const date=src.publishedAt&&Number.isFinite(Date.parse(src.publishedAt))&&Date.parse(src.publishedAt)<=Date.now()?new Date(src.publishedAt).toISOString():null;
+  if(date&&Date.now()-Date.parse(date)>365*86400000)continue;
+  for(const p of blocks.slice(0,150)){
+   if(p.length>2500||!identity(p,stock)||conflict(p,stock)||!eps.test(p)||!forecast.test(p+' '+src.title))continue;
+   const pairs=forecastPairs(p,years,src.title);
+   for(const pair of pairs){
+    const k=[url,pair.year,pair.eps].join('|');if(seen.has(k))continue;seen.add(k);
+    out.push({stockId:String(stock.id),...pair,sourceUrl:url,sourceTitle:src.title.slice(0,160),publishedAt:date,evidenceKind:'article',method:'Tavily 公開新聞原文解析',verified:false});
+   }
+  }
+ }
+ return out.slice(0,24);
+}
+
 export async function googleSearch({key,stock,years,reserve,fetcher=fetch}){
  const ordered=years.slice().sort((a,b)=>a-b),current=Number(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric'}).format(new Date()))-1911;
  const focus=ordered.find(y=>y>current)||ordered[0];
