@@ -63,13 +63,14 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
  // Publisher keyword search uses broad OR matching: try short issuer terms first.
  const allQueries=[stock.name,stock.id,...missingYears.map(y=>`${stock.name} ${y+1911} EPS`),...searchQueries(stock,years,mode)];
  // Each missing fiscal year receives a separate query even after another year succeeds.
+ let keywordErrors=0;
  for(const query of [...new Set(allQueries)].slice(0,mode==='deep'?9:6)){
   if(requests>=keywordLimit)break; // Reserve a separate budget for independent RSS.
   const covered=years.filter(y=>reports.some(r=>r.years.some(f=>f.year===y)));
   if(covered.length===years.length&&queries.length>=2)break;
   queries.push({provider:'鉅亨公開搜尋',query});
   const url=new URL('https://ess.api.cnyes.com/ess/api/v1/news/keyword');url.searchParams.set('q',query);url.searchParams.set('limit',mode==='deep'?'20':'12');url.searchParams.set('page','1');
-  try{const json=JSON.parse(await request(url));await articles(candidatesFromJSON(json));}catch(e){failed('鉅亨公開搜尋',e,{query});}
+  try{const json=JSON.parse(await request(url));keywordErrors=0;await articles(candidatesFromJSON(json));}catch(e){failed('鉅亨公開搜尋',e,{query});if(++keywordErrors>=2&&tavilySearch)break;}
  }
  phaseLimit=tavilySearch?Math.max(keywordLimit,maxRequests-6):maxRequests;
  if((mode==='deep'||years.some(y=>!reports.some(r=>r.years.some(f=>f.year===y))))&&requests<phaseLimit){
