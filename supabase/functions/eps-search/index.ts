@@ -58,7 +58,20 @@ Deno.serve(async req=>{
  if(req.headers.get('apikey')!==PUBLIC_KEY)return response({error:'連線金鑰無效'},401);
  try{
   const text=await req.text();if(text.length>8000)return response({error:'查詢內容過長'},413);const body=JSON.parse(text),mode=['normal','deep','missing','cached','scheduled','health'].includes(body.mode)?body.mode:'normal';
-  if(mode==='health')return response({ready:true,paidSearchConfigured:false,tavilyConfigured:!!Deno.env.get('TAVILY_API_KEY'),tavilyLimits:{monthly:900,daily:30,actorDaily:6},limits:await limits()});
+  if(mode==='health'){
+   const result:any={ready:true,paidSearchConfigured:false,tavilyConfigured:!!Deno.env.get('TAVILY_API_KEY'),tavilyLimits:{monthly:900,daily:30,actorDaily:6},limits:await limits()};
+   // Only the existing internal cron credential can request account-level diagnostics.
+   const secret=req.headers.get('x-pe-cron-secret'),key=Deno.env.get('TAVILY_API_KEY');
+   if(secret&&key){const expected=(await db('pe_eps_config?name=eq.cron_sha256&select=value'))[0]?.value;
+    if(expected&&await hash(secret)===expected){
+     const u=await fetch('https://api.tavily.com/usage',{headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(6000)});
+     result.tavilyUsageStatus=u.status;
+     if(u.ok){const v=await u.json(),a=v?.account,k=v?.key;
+      result.tavilyUsage={plan:a?.current_plan,planUsage:a?.plan_usage,planLimit:a?.plan_limit,paygoUsage:a?.paygo_usage,paygoLimit:a?.paygo_limit,keyUsage:k?.usage,keyLimit:k?.limit};}
+    }
+   }
+   return response(result);
+  }
   if(mode==='scheduled'){
    const secret=req.headers.get('x-pe-cron-secret'),expected=(await db('pe_eps_config?name=eq.cron_sha256&select=value'))[0]?.value;
    if(!secret||!expected||await hash(secret)!==expected)return response({error:'排程驗證失敗'},403);
