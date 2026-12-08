@@ -88,8 +88,17 @@ function tableNumber(v){
  if(!m)return null;const n=Number(m[1].replace(/,/g,''));
  return Number.isFinite(n)&&Math.abs(n)<=10000?n:null;
 }
+function normalizedTableRows(raw){
+ if(!Array.isArray(raw)||!raw.length)return null;
+ if(raw.every(Array.isArray))return raw;
+ if(!raw.every(v=>v&&typeof v==='object'&&!Array.isArray(v)))return null;
+ const keys=Object.keys(raw[0]).slice(0,24);
+ if(!keys.length)return null;
+ return [keys.map(k=>k.replace(/_/g,' ')),...raw.slice(0,39).filter(row=>keys.every(k=>Object.prototype.hasOwnProperty.call(row,k))).map(row=>keys.map(k=>row[k]))];
+}
 export function annualTablePairs(raw,years,heading=''){
- if(!Array.isArray(raw)||raw.length<2)return [];
+ raw=normalizedTableRows(raw);
+ if(!raw||raw.length<2)return [];
  const rows=raw.slice(0,40).filter(Array.isArray).map(row=>row.slice(0,24).map(tableCell));
  if(rows.length<2)return [];
  const allowed=new Set(years),out=new Map(),ambiguous=new Set(),h=tableCell(heading);
@@ -152,10 +161,11 @@ export function snippetTablePairs(raw,years,heading=''){
  const header=/(?:^|[|。:：\s])(?:年度|年份|year)\s*(?:\|\s*|\s+)EPS\s*(?:\(\s*(?:元(?:\/股)?|NT\$|TWD)\s*\))?(?=\s|\||$)/i.exec(text);
  if(header&&!foreignCurrency.test(heading)){
   const tail=text.slice(header.index+header[0].length,header.index+header[0].length+3000);
+  if(/^\s*\(\s*(?:美元|美金|人民幣|港幣|USD|HKD|CNY|JPY|EUR|%)/i.test(tail))return [];
   const row=/(?:^|[\s|])((?:20\d{2}|民國\s*1\d{2}|1\d{2}\s*年)(?:\s*年)?\s*(?:預估|預測|估計|預期|共識|E|F|forecast|estimate))\s*(?:\|\s*|\s+)((?:NT\$\s*)?[+-]?\d+(?:\.\d+)?(?:\s*元)?)(?![\d.%])(?=\s|\||$)/gi;
   // Ensure the remaining header is not another EPS descriptor attached to
   // the first column label, such as EPS 年增率 or EPS 成長率.
-  if(!/^\s*(?:年增|成長|增減|變動|修正|YoY|growth|change|%)/i.test(tail)){
+  if(!/^\s*(?:年增|成長|增減|變動|修正|YoY|growth|change|%)/i.test(tail)&&!foreignCurrency.test(tail)){
    for(const m of tail.matchAll(row)){const y=tableYear(m[1]),n=tableNumber(m[2]);if(y?.forecast&&years.includes(y.year)&&n!==null)put([{year:y.year,eps:n}]);}
   }
  }
@@ -176,7 +186,7 @@ function blocksOf(overview,stock,years){
    if(snippet||title)out.push({text:[title,snippet].filter(Boolean).join(' '),heading,refs});
    if(Array.isArray(x.list))visit(x.list,local,refs,depth+1);
    if(Array.isArray(x.text_blocks))visit(x.text_blocks,local,refs,depth+1);
-   const rows=Array.isArray(x.table)?x.table:Array.isArray(x.detailed)?x.detailed:Array.isArray(x.formatted)&&x.formatted.every(v=>v&&typeof v==='object'&&!Array.isArray(v))&&x.formatted.length?[[...Object.keys(x.formatted[0])],...x.formatted.map(v=>Object.keys(x.formatted[0]).map(k=>v[k]))]:null;
+   const rows=normalizedTableRows(x.table)||normalizedTableRows(x.detailed)||normalizedTableRows(x.formatted);
    if(rows){
     // Only borrow context from an immediately preceding forecast paragraph
     // naming the requested stock, not from the query or unrelated references.
@@ -225,12 +235,13 @@ export function parseGoogleResult(json,stock,years,query,{provider='Google 搜�
    if(t===snippet) pairs.push(...snippetTablePairs(r.snippet,years,title));
    add(pairs,url,title,kind,date);
   }
+  if(!ambiguous&&identity(title+' '+snippet,stock)&&!conflict(title+' '+snippet,stock))add(annualTablePairs(r.rich_snippet_table,years,title),url,title,kind,date);
   const item=!ambiguous?evidenceExcerpt({url,title,text:[title,snippet].join('。'),stock,kind:'snippet'}):null;
   if(item&&inputs.length<12)inputs.push(item);
  }
  // Existing extraction handles single-year explicit EPS with explicit identity.
  for(const x of explicitLeads(inputs,years,stock))add([{year:x.year,eps:x.eps}],x.sourceUrl,x.sourceTitle,kind,x.publishedAt);
- return{leads:leads.slice(0,24),links,inputs,overview:blocks.length>0};
+ return{leads:leads.slice(0,24),links,inputs,overview:Array.isArray(overview?.text_blocks)&&overview.text_blocks.length>0,diagnostics:{overviewBlocks:Array.isArray(overview?.text_blocks)?overview.text_blocks.length:0,overviewTables:blocks.filter(b=>Array.isArray(b.pairs)).length,organicTables:Array.isArray(json?.organic_results)?json.organic_results.filter(r=>Array.isArray(r?.rich_snippet_table)).length:0}};
 }
 
 // Only known public news articles discovered by an authorized search API.
