@@ -7,7 +7,7 @@ export function institutionalSheet(snapshot,models,h){
  const row=values=>{s.rows.push(values);return s.rows.length;};
  row([styled(`${snapshot.stock.id} ${snapshot.stock.name}｜法人年度 EPS 參考`,5)]);s.merges.push('A1:H1');
  row([styled('採近一年（365天）內公開報導，同機構、同預估年度取最近一筆，上限五家；採實際家數簡單平均。與自行預估 EPS 分開，不覆蓋使用者假設。',11)]);s.merges.push('A2:H2');
- row([styled('僅採已核對的公開預估，資料庫未涵蓋者留白，非全市場即時共識。資料日期為公開報導日，原始研報日期未載明時不自行推定。',11)]);s.merges.push('A3:H3');
+ row([styled('具名機構統計僅採已核對預估；無正式預估時，選用參考另列公開搜尋值（待核實），不計入法人平均。資料日期未載明時不自行推定。',11)]);s.merges.push('A3:H3');
  row([styled('目前輸入股價（元）',20),linked("'五年統計'!$A$12",inputs.current,28)]);
  row(['民國年度','自行預估EPS（元）','法人平均EPS（元）','納入機構數','參考EPS對應PE','狀態','最舊預估資料日','參考庫整理日'].map(x=>styled(x,21)));
  const forecasts=inputs.forecasts,sourceRanges=new Map();
@@ -39,14 +39,14 @@ export function institutionalSheet(snapshot,models,h){
   for(const m of selections.filter(m=>m.selected.type==='consensus')){
    const y=m.stats,r=m.selected,n=row([styled(m.year,19),styled(r.provider,20),...['median','mean','max','min'].map(k=>styled(y?.[k]??null,15)),styled(r.publishedAt,20),styled(r.sourceUrl,20)]);s.rowHeights[n]=62;consensusRows.set(m.year,n);
   }
-  n=row([styled('目前選用法人參考（須在APP按套用才更改自行EPS）',23)]);s.merges.push(`A${n}:H${n}`);s.rowHeights[n]=36;
+  n=row([styled('目前選用EPS參考（含待核實公開搜尋值；不覆蓋自行EPS）',23)]);s.merges.push(`A${n}:H${n}`);s.rowHeights[n]=36;
   row(['民國年度','參考來源','選用統計','參考EPS','參考EPS對應PE','自行預估EPS','自行EPS對應PE','最後成功更新'].map(x=>styled(x,21)));
-  const labels={median:'中位數',mean:'平均值',max:'最高值',min:'最低值',reported:'媒體引述值（非共識）'},columns={median:'C',mean:'D',max:'E',min:'F'};
+  const labels={median:'中位數',mean:'平均值',max:'最高值',min:'最低值',reported:'媒體引述值（非共識）',public_lead:'公開搜尋值（待核實）'},columns={median:'C',mean:'D',max:'E',min:'F'};
   for(const m of selections){
    const index=forecasts.findIndex(f=>Number(f.year)===Number(m.year)),eps=`'五年統計'!$I$${3+index*2}`,targetRow=s.rows.length+1,sourceRow=consensusRows.get(m.year),named=sourceRanges.get(m.year);let selected=styled(m.reference,15);
    if(sourceRow)selected=linked(`${columns[m.selectedMetric]||'C'}${sourceRow}`,m.reference,15);
    else if(named?.count&&m.selected.provider==='具名券商集合'){const fn={median:'MEDIAN',mean:'AVERAGE',max:'MAX',min:'MIN'}[m.selectedMetric]||'MEDIAN';selected=formula(`${fn}(C${named.start}:C${named.end})`,m.reference,15,true);}
-   row([styled(m.year,19),styled(m.selected.type==='reported'?m.selected.provider+' · '+m.selected.sourceUrl:m.selected.provider,20),styled(labels[m.selectedMetric]||'中位數',20),selected,formula(`IF(AND(ISNUMBER(D${targetRow}),D${targetRow}>0,ISNUMBER($B$4),$B$4>0),$B$4/D${targetRow},"")`,m.reference>0&&inputs.current>0?inputs.current/m.reference:null,15,true),linked(eps,forecasts[index]?.eps,15),formula(`IF(AND(ISNUMBER(F${targetRow}),F${targetRow}>0,ISNUMBER($B$4),$B$4>0),$B$4/F${targetRow},"")`,forecasts[index]?.eps>0&&inputs.current>0?inputs.current/forecasts[index].eps:null,15,true),styled(m.lastSuccessAt||'公開參考庫',20)]);
+   row([styled(m.year,19),styled(['reported','public_lead'].includes(m.selected.type)?m.selected.provider+' · '+m.selected.sourceUrl:m.selected.provider,20),styled(labels[m.selectedMetric]||'中位數',20),selected,formula(`IF(AND(ISNUMBER(D${targetRow}),D${targetRow}>0,ISNUMBER($B$4),$B$4>0),$B$4/D${targetRow},"")`,m.reference>0&&inputs.current>0?inputs.current/m.reference:null,15,true),linked(eps,forecasts[index]?.eps,15),formula(`IF(AND(ISNUMBER(F${targetRow}),F${targetRow}>0,ISNUMBER($B$4),$B$4>0),$B$4/F${targetRow},"")`,forecasts[index]?.eps>0&&inputs.current>0?inputs.current/forecasts[index].eps:null,15,true),styled(m.selected.type==='public_lead'?(m.selected.publishedAt||'來源日期待核對'):m.lastSuccessAt||'公開參考庫',20)]);
   }
  }
  return s;

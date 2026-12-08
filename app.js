@@ -1,11 +1,11 @@
 import { API, METHODS, analyze, historicalPE, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261207-engine1';
-import { exportWorkbook } from './excel.js?v=20261208-years2';
+import { exportWorkbook } from './excel.js?v=20261208-public6';
 import { createCalculator } from './calculator.js?v=20261207-engine1';
 import { createResearchControls } from './research-ui.js?v=20261207-engine1';
 import { formatNumber, newestFirst } from './format.js?v=20261207-engine1';
 import { reportMarkup } from './report.js?v=20261207-engine1';
 import { bindWeeklyChart } from './weekly-chart.js?v=20261207-engine1';
-import { createInstitutionReferences } from './institutional-ui.js?v=20261208-url5';
+import { createInstitutionReferences } from './institutional-ui.js?v=20261208-public6';
 import * as storage from './storage.js';
 import {createAccount} from './account.js?v=20261207-engine1';
 let account;
