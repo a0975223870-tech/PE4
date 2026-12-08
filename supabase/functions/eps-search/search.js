@@ -104,9 +104,11 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
   const cap=mode==='deep'||mode==='missing'?3:2;
   // One independent query per missing year BEFORE alternate or combined queries.
   const tasks=[...missing.map(year=>({year,english:false})),...missing.map(year=>({year,english:true}))];
-  for(const task of tasks.slice(0,cap)){
-   if(requests>=maxRequests||years.every(covered))break;
+  let attempts=0;
+  for(const task of tasks){
+   if(attempts>=cap||requests>=maxRequests||years.every(covered))break;
    if(covered(task.year))continue;
+   attempts++;
    const year=task.year,western=year+1911;
    const query=task.english?(stock.englishName||stock.name)+' '+stock.id+' Taiwan '+western+' EPS analyst consensus earnings forecast':stock.id+' '+stock.name+' '+western+' '+year+'年 法人 EPS 預估 每股盈餘 分析師共識';
    queries.push({provider:'Tavily 免費搜尋',query,year,language:task.english?'en':'zh'});
@@ -124,7 +126,11 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
      const snippet=cleanText(item.content||'').normalize('NFKC');
      const name=String(stock.name||''),ticker=String(stock.id);
      const explicitIdentity=name!==ticker&&name.length>0&&(snippet.includes(name+'('+ticker+')')||snippet.includes(name+' ('+ticker+')')||snippet.includes(name+'('+ticker+'-TW)'));
-     if(!titleMatches&&!explicitIdentity)continue;
+     const t=title.normalize('NFKC'),titleIds=[...t.matchAll(/(?:\b(?:TPE|TWO|TPEx)\s*:\s*(\d{4,6})\b|(?:^|[^0-9A-Za-z])(\d{4,6}[A-Z]{0,2})(?:\s*[-.]\s*(?:TW|TWO)\b|(?=\s*\))))/gi)].map(m=>(m[1]||m[2]).toUpperCase());
+     if(titleIds.some(id=>id!==ticker))continue;
+     const parts=url.pathname.split('/').filter(Boolean);
+     const issuerPage=(['toalpha.tw','www.toalpha.tw','stockapy.com','www.stockapy.com'].includes(url.hostname)&&parts[0]==='stock'&&parts[1]===ticker)||(['stockanalysis.com','www.stockanalysis.com'].includes(url.hostname)&&parts[0]==='quote'&&['tpe','tpex','two'].includes(parts[1])&&parts[2]===ticker);
+     if(!titleMatches&&!explicitIdentity&&!issuerPage&&!titleIds.includes(ticker))continue;
      url.hash='';const href=url.href;
      const old=discoveryLinks.find(x=>x.url===href);
      if(old){if(!old.searchYears.includes(year))old.searchYears.push(year);}
