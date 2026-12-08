@@ -1,10 +1,20 @@
 import {parseEPSArticle,safeSourceUrl,searchQueries,searchStatus,cleanText,matchesEPSIssuer} from '../../../public/eps-engine.js';
 const aliases={'3037':'Unimicron','2330':'Taiwan Semiconductor Manufacturing TSMC','2454':'MediaTek','2383':'Taiwan Union Technology','3017':'Asia Vital Components AVC','2368':'Gold Circuit Electronics','2308':'Delta Electronics','3711':'ASE Technology Holding'};
+// Known publisher mirrors point to the same public article ID.
+function canonicalCnyes(value){
+ try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||!['news.cnyes.com','m.cnyes.com','gfe-desktop.cnyes.com','anuenews.cnyes.com','gfemobile.cnyes.com'].includes(u.hostname))return null;
+ const match=u.pathname.match(/^\/news\/id\/(\d+)\/?$/);return match?'https://news.cnyes.com/news/id/'+match[1]:null;}catch{return null;}
+}
 const decodeHTML=s=>String(s).replace(/\\u([0-9a-f]{4})/gi,(_,n)=>String.fromCharCode(parseInt(n,16))).replace(/&(lt|gt|quot|apos|amp|nbsp);/g,(_,k)=>({lt:'<',gt:'>',quot:'"',apos:"'",amp:'&',nbsp:' '})[k]);
-export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilySearch=null,maxRequests=24,priorReports=[]}){
+export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilySearch=null,maxRequests=24,priorReports=[],cachedDiscovery=[]}){
  stock={...stock,englishName:stock.englishName||aliases[stock.id]||''};const started=Date.now(),obtainedAt=new Date().toISOString(),reports=[],failures=[],queries=[],discoveryLinks=[],seen=new Set();let requests=0;
  const hasValue=(r,y)=>r.verified&&r.years.some(f=>f.year===y&&[f.median,f.mean,f.max,f.min,f.reportedValue].some(Number.isFinite));
  const covered=y=>[...reports,...priorReports].some(r=>hasValue(r,y));
+ const addLink=(url,title,year,provider='一般公開搜尋')=>{
+  const old=discoveryLinks.find(x=>x.url===url);
+  if(old){if(year&&!old.searchYears.includes(year))old.searchYears.push(year);}
+  else if(discoveryLinks.length<18)discoveryLinks.push({url,title:cleanText(title).slice(0,180),provider,verified:false,searchYears:year?[year]:[]});
+ };
  const archiveLimit=Math.min(maxRequests,Math.max(1,Math.floor(maxRequests*0.55))),keywordLimit=Math.min(maxRequests,Math.max(archiveLimit,Math.floor(maxRequests*0.8)));let phaseLimit=archiveLimit;
  async function request(url,options={}){
   if(requests>=phaseLimit)throw Object.assign(Error('本次搜尋請求上限'),{status:'quota_exceeded'});requests++;
@@ -17,7 +27,7 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
  async function articles(candidates){
   for(const c of candidates){
    if(!c.html&&requests>=phaseLimit)break;
-   const url=safeSourceUrl(c.url);if(!url||seen.has(url))continue;
+   const url=canonicalCnyes(c.url)||safeSourceUrl(c.url);if(!url||seen.has(url))continue;
    try{
     const html=c.html||await request(url),parsed=parseEPSArticle({html,url,stock,obtainedAt,publicationOverride:c.publishedAt||null});
     if(parsed.reports.length){seen.add(url);reports.push(...parsed.reports);}else {if(!c.html)seen.add(url);failures.push({source:url,status:'parse_error',reason:parsed.errors.join('；')});}
@@ -38,13 +48,16 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
  // The general search treats spaces as OR and returns unrelated latest news.
  // Query the public forecast category and parse its ORIGINAL article HTML,
  // then require a matching stock title and fiscal-year EPS table.
- const earliest=Math.floor(Date.now()/1000)-365*86400;let cursor=Math.floor(Date.now()/1000);
+ const earliest=Math.floor(Date.now()/1000)-365*86400;let cursor=Math.floor(Date.now()/1000),archivePage=0,archiveStopped=false;
  // Publisher archive calls clamp a long date range. Walk backward by the
  // oldest returned publication time instead of assuming one page range is a year.
- for(let page=1;page<=(mode==='deep'?24:12)&&requests<archiveLimit&&cursor>=earliest;page++){
+ async function scanArchive(limit,sourceLabel='鉅亨公開預估分類原文'){
+ phaseLimit=limit;
+ while(!archiveStopped&&requests<limit&&cursor>=earliest&&Date.now()-started<45000){
+  const page=++archivePage;
   const url=new URL('https://api.cnyes.com/media/api/v1/newslist/category/tw_forecast');
   url.searchParams.set('startAt',String(earliest));url.searchParams.set('endAt',String(cursor));url.searchParams.set('page','1');url.searchParams.set('limit','100');
-  queries.push({provider:'鉅亨公開預估分類原文',query:`${stock.id} ${stock.name} ${years.map(y=>`${y}年/${y+1911}`).join(' ')} EPS`,page});
+  queries.push({provider:sourceLabel,query:`${stock.id} ${stock.name} ${years.map(y=>`${y}年/${y+1911}`).join(' ')} EPS`,page});
   try{
    const json=JSON.parse(await request(url)),items=json.items?.data;if(!Array.isArray(items))throw Object.assign(Error('分類原文格式改變'),{status:'parse_error'});
    Object.assign(queries.at(-1),{sourceUrl:url.href,total:json.items.total,lastPage:json.items.last_page,actualPage:json.items.current_page});
@@ -58,47 +71,56 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
    const nextCursor=Math.floor((oldest+8*3600)/86400)*86400-8*3600-1;
    if(nextCursor>=cursor)throw Object.assign(Error('來源日期游標未前進，避免重複請求'),{status:'parse_error'});cursor=nextCursor;
    if(reports.length>=(mode==='deep'?5:2)&&years.every(y=>reports.some(r=>r.years.some(f=>f.year===y))))break;
-  }catch(e){failed('鉅亨公開預估分類原文',e,{page});break;}
+  }catch(e){failed(sourceLabel,e,{page});archiveStopped=true;break;}
  }
+ }
+ // The same public feed is available even when the optional search API is not.
+ await scanArchive(Math.min(archiveLimit,mode==='deep'||mode==='missing'?16:10));
  const missingYears=years.filter(y=>!reports.some(r=>r.years.some(f=>f.year===y)));
  phaseLimit=keywordLimit;
  // Publisher keyword search uses broad OR matching: try short issuer terms first.
  const allQueries=[stock.name,stock.id,...missingYears.map(y=>`${stock.name} ${y+1911} EPS`),...searchQueries(stock,years,mode)];
  // Each missing fiscal year receives a separate query even after another year succeeds.
  let keywordErrors=0;
- for(const query of [...new Set(allQueries)].slice(0,mode==='deep'?9:6)){
+ for(const query of [...new Set(allQueries)].slice(0,mode==='deep'||mode==='missing'?9:6)){
   if(requests>=keywordLimit)break; // Reserve a separate budget for independent RSS.
   const covered=years.filter(y=>reports.some(r=>r.years.some(f=>f.year===y)));
   if(covered.length===years.length&&queries.length>=2)break;
   queries.push({provider:'鉅亨公開搜尋',query});
   const url=new URL('https://ess.api.cnyes.com/ess/api/v1/news/keyword');url.searchParams.set('q',query);url.searchParams.set('limit',mode==='deep'?'20':'12');url.searchParams.set('page','1');
-  try{const json=JSON.parse(await request(url));keywordErrors=0;await articles(candidatesFromJSON(json));}catch(e){failed('鉅亨公開搜尋',e,{query});if(++keywordErrors>=2&&tavilySearch)break;}
+  try{const json=JSON.parse(await request(url));keywordErrors=0;await articles(candidatesFromJSON(json));}catch(e){failed('鉅亨公開搜尋',e,{query});if(e.status==='quota_exceeded'||++keywordErrors>=2)break;}
  }
  phaseLimit=tavilySearch?Math.max(keywordLimit,maxRequests-6):maxRequests;
  if((mode==='deep'||years.some(y=>!reports.some(r=>r.years.some(f=>f.year===y))))&&requests<phaseLimit){
   // Accept only explicit publisher article links; do not treat Google opaque
   // identifiers or snippets as verified earnings data.
   const missing=years.filter(y=>!reports.some(r=>r.years.some(f=>f.year===y)));
-  const rssQueries=['"'+stock.name+'" EPS 預估 when:1y','"'+stock.name+'" 每股盈餘 法人 when:1y',...missing.map(y=>'"'+stock.name+'" '+(y+1911)+' EPS when:1y')];
-  for(const query of [...new Set(rssQueries)].slice(0,mode==='deep'?3:2)){
+  const rssQueries=[...missing.slice().reverse().map(y=>'"'+stock.name+'" '+stock.id+' '+(y+1911)+' EPS when:1y'),'"'+stock.name+'" EPS 預估 when:1y'];
+  for(const query of [...new Set(rssQueries)].slice(0,mode==='deep'||mode==='missing'?3:2)){
    if(requests>=phaseLimit-1||years.every(y=>reports.some(r=>r.years.some(f=>f.year===y))))break;
    const url=new URL('https://news.google.com/rss/search');url.searchParams.set('q',query);url.searchParams.set('hl','zh-TW');url.searchParams.set('gl','TW');url.searchParams.set('ceid','TW:zh-Hant');queries.push({provider:'Google News 公開RSS',query});
    try{
     const rss=await request(url),links=[];
     for(const item of rss.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)){
-     const body=decodeHTML(item[1]);
+     const body=decodeHTML(item[1]),title=cleanText(body.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'');
+     if(!matchesEPSIssuer(title,stock))continue;
      for(const link of body.matchAll(/<link\b[^>]*>([\s\S]*?)<\/link>|<a\b[^>]*href=["']([^"']+)["']/gi)){
       const raw=cleanText((link[1]||link[2]||'').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1'));
-      const safe=safeSourceUrl(raw);
-      if(safe&&new URL(safe).pathname!=='/')links.push(safe);
+      const safe=canonicalCnyes(raw);
+      if(safe){links.push(safe);addLink(safe,title,null);continue;}
+      try{const u=new URL(raw);if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&((u.hostname==='news.google.com'&&/^\/(?:rss\/)?articles\//.test(u.pathname))||safeSourceUrl(u.href)))addLink(u.href,title,null);}catch{}
+
      }
     }
     if(links.length)await articles([...new Set(links)].map(url=>({url})));
-    else failures.push({source:'Google News 公開RSS',status:'unverified',reason:'索引未提供可直接驗證的原文網址；不採搜尋摘要數字'});
-   }catch(e){failed('Google News 公開RSS',e);}
+    else if(!discoveryLinks.length)failures.push({source:'Google News 公開RSS',status:'unverified',reason:'索引未提供可直接驗證的原文網址；不採搜尋摘要數字'});
+   }catch(e){failed('Google News 公開RSS',e);if(e.status==='quota_exceeded')break;}
   }
  }
  phaseLimit=maxRequests;
+ // Recheck earlier original articles before spending optional API credits.
+ const cachedArticles=cachedDiscovery.map(item=>canonicalCnyes(item?.url)).filter(Boolean);
+ if(years.some(y=>!covered(y)))await articles([...new Set(cachedArticles)].slice(0,2).map(url=>({url})));
  if(tavilySearch&&requests<maxRequests&&years.some(y=>!covered(y))){
   const missing=years.filter(y=>!covered(y)).sort((a,b)=>b-a);
   const cap=mode==='deep'||mode==='missing'?3:2;
@@ -110,7 +132,7 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
    if(covered(task.year))continue;
    attempts++;
    const year=task.year,western=year+1911;
-   const query=task.english?(stock.englishName||stock.name)+' '+stock.id+' Taiwan '+western+' EPS analyst consensus earnings forecast':stock.id+' '+stock.name+' '+western+' '+year+'年 法人 EPS 預估 每股盈餘 分析師共識';
+   const query=task.english?(stock.englishName||stock.name)+' '+stock.id+' Taiwan '+western+' EPS forecast':stock.name+' '+stock.id+' '+western+' EPS 預估';
    queries.push({provider:'Tavily 免費搜尋',query,year,language:task.english?'en':'zh'});
    try{
     const results=await tavilySearch(query),candidates=[];
@@ -118,7 +140,7 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
      const title=cleanText(item.title||'');
      let url;try{url=new URL(item.url);}catch{continue;}
      if(url.protocol!=='https:'||url.username||url.password||url.port)continue;
-     const allowed=safeSourceUrl(url.href)||['statementdog.com','www.statementdog.com','www.richjourney.com.tw','richjourney.com.tw','www.marketscreener.com','marketscreener.com','www.tradingview.com','tw.tradingview.com','finance.yahoo.com','toalpha.tw','www.toalpha.tw','stockapy.com','www.stockapy.com','stockanalysis.com','www.stockanalysis.com','www.ftnn.com.tw','www.mirrormedia.mg','www.setn.com'].includes(url.hostname);
+     const canonical=canonicalCnyes(url.href),allowed=canonical||safeSourceUrl(url.href)||['statementdog.com','www.statementdog.com','www.richjourney.com.tw','richjourney.com.tw','www.marketscreener.com','marketscreener.com','www.tradingview.com','tw.tradingview.com','finance.yahoo.com','toalpha.tw','www.toalpha.tw','stockapy.com','www.stockapy.com','stockanalysis.com','www.stockanalysis.com','www.ftnn.com.tw','www.mirrormedia.mg','www.setn.com','setn.com','www.moneyweekly.com.tw','moneyweekly.com.tw','www.businesstoday.com.tw','www.wealth.com.tw','www.istock.tw','ec.ltn.com.tw','news.google.com'].includes(url.hostname);
      if(!allowed)continue;
      // Search results are NOT authoritative evidence. A generic headline
      // may be useful as a link if its snippet explicitly identifies this issuer.
@@ -131,15 +153,18 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,tavilyS
      const parts=url.pathname.split('/').filter(Boolean);
      const issuerPage=(['toalpha.tw','www.toalpha.tw','stockapy.com','www.stockapy.com'].includes(url.hostname)&&parts[0]==='stock'&&parts[1]===ticker)||(['stockanalysis.com','www.stockanalysis.com'].includes(url.hostname)&&parts[0]==='quote'&&['tpe','tpex','two'].includes(parts[1])&&parts[2]===ticker);
      if(!titleMatches&&!explicitIdentity&&!issuerPage&&!titleIds.includes(ticker))continue;
-     url.hash='';const href=url.href;
-     const old=discoveryLinks.find(x=>x.url===href);
-     if(old){if(!old.searchYears.includes(year))old.searchYears.push(year);}
-     else if(discoveryLinks.length<18)discoveryLinks.push({title:title.slice(0,180),url:href,provider:'Tavily',verified:false,searchYears:[year]});
-     if(titleMatches&&['news.cnyes.com','m.cnyes.com','gfe-desktop.cnyes.com'].includes(url.hostname)&&safeSourceUrl(href))candidates.push({url:href});
+     url.hash='';const href=canonical||url.href;
+     addLink(href,title,year,'Tavily');
+     if(titleMatches&&canonical)candidates.push({url:canonical});
     }
     await articles(candidates.slice(0,2));
    }catch(e){failed('Tavily 免費搜尋',e,{query,year});break;}
   }
+ }
+ // Optional API failure is not terminal. Continue the ordinary public
+ // archive from its last cursor, without restarting or retrying a blocked site.
+ if(years.some(y=>!covered(y))&&requests<maxRequests&&!archiveStopped){
+  await scanArchive(maxRequests,'一般免費補查：鉅亨公開預估分類');
  }
  const distinct=new Map(reports.map(r=>[`${r.provider}|${r.sourceUrl}|${r.publishedAt}`,r]));
  if(years.some(y=>![...distinct.values()].some(r=>r.years.some(f=>f.year===y)))&&cursor>earliest)failures.push({source:'搜尋範圍',status:'unverified',reason:'本次已達分頁或請求預算，尚未遍歷全年全部來源；不代表網路上沒有資料，可改用深度搜尋或稍後補查。'});
