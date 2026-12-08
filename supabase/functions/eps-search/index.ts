@@ -99,7 +99,7 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
   try{
    await tavilyReserve();extractRequests=1;
    const response=await fetch('https://api.tavily.com/extract',{method:'POST',headers:{Authorization:'Bearer '+tavily,'Content-Type':'application/json'},redirect:'error',body:JSON.stringify({urls:newsCandidates.map((x:any)=>x.url),extract_depth:'basic',format:'markdown',include_images:false,include_usage:true,timeout:8}),signal:AbortSignal.timeout(10000)});
-   if(!response.ok)throw Object.assign(Error('Tavily 原文讀取 HTTP '+response.status),{status:[429,432,433].includes(response.status)?'quota_exceeded':'connection_error'});
+   if(!response.ok){if([429,432,433].includes(response.status))blocked=true;throw Object.assign(Error('Tavily 原文讀取 HTTP '+response.status),{status:[429,432,433].includes(response.status)?'quota_exceeded':'connection_error'});}
    const result=await response.json();if(result.usage?.credits!==undefined&&(!Number.isFinite(result.usage.credits)||result.usage.credits>1)){blocked=true;throw Object.assign(Error('Tavily 原文讀取額度異常'),{status:'quota_exceeded'});}
    const articles=Array.isArray(result.results)?result.results:[];extractCount=articles.length;
    publicLeads.push(...parsePublicNews(articles,newsCandidates,stock,years));
