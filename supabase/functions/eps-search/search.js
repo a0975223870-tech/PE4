@@ -1,4 +1,4 @@
-import {parseEPSArticle,safeSourceUrl,searchQueries,searchStatus,cleanText} from '../../../public/eps-engine.js';
+import {parseEPSArticle,safeSourceUrl,searchQueries,searchStatus,cleanText,matchesEPSIssuer} from '../../../public/eps-engine.js';
 const aliases={'3037':'Unimicron','2330':'Taiwan Semiconductor Manufacturing TSMC','2454':'MediaTek','2383':'Taiwan Union Technology','3017':'Asia Vital Components AVC','2368':'Gold Circuit Electronics','2308':'Delta Electronics','3711':'ASE Technology Holding'};
 const decodeHTML=s=>String(s).replace(/\\u([0-9a-f]{4})/gi,(_,n)=>String.fromCharCode(parseInt(n,16))).replace(/&(lt|gt|quot|apos|amp|nbsp);/g,(_,k)=>({lt:'<',gt:'>',quot:'"',apos:"'",amp:'&',nbsp:' '})[k]);
 export async function searchEPS({stock,years,mode='normal',fetcher=fetch,paidSearch=null,maxRequests=24}){
@@ -25,7 +25,7 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,paidSea
  function candidatesFromJSON(json){
   const out=[],queue=[json];let count=0;while(queue.length&&count++<3000){const v=queue.shift();if(!v||typeof v!=='object')continue;
    const id=v.newsId||v.news_id,headline=v.title||v.headline||'';
-   if(id&&/^\d+$/.test(String(id))&&/Fact\s*Set|EPS|盈餘/i.test(headline)&&(cleanText(headline).includes(stock.id)||cleanText(headline).includes(stock.name))){
+   if(id&&/^\d+$/.test(String(id))&&/Fact\s*Set|EPS|盈餘/i.test(headline)&&matchesEPSIssuer(headline,stock)){
     const stamp=v.publishAt||v.publish_at||v.publishedAt;let publishedAt=null;
     if(stamp){const numeric=Number(stamp),dt=new Date(Number.isFinite(numeric)?numeric*(numeric<1e12?1000:1):stamp);if(!Number.isNaN(dt.getTime()))publishedAt=dt.toISOString();}
     out.push({url:`https://news.cnyes.com/news/id/${id}`,publishedAt,title:headline});
@@ -46,7 +46,7 @@ export async function searchEPS({stock,years,mode='normal',fetcher=fetch,paidSea
   try{
    const json=JSON.parse(await request(url)),items=json.items?.data;if(!Array.isArray(items))throw Object.assign(Error('分類原文格式改變'),{status:'parse_error'});
    Object.assign(queries.at(-1),{sourceUrl:url.href,total:json.items.total,lastPage:json.items.last_page,actualPage:json.items.current_page});
-   const candidates=items.filter(v=>!v.payment&&(cleanText(v.title).includes(stock.id)||cleanText(v.title).includes(stock.name))&&/Fact\s*Set|EPS|盈餘/i.test(v.title)).map(v=>{
+   const candidates=items.filter(v=>!v.payment&&matchesEPSIssuer(v.title,stock)&&/Fact\s*Set|EPS|盈餘/i.test(v.title)).map(v=>{
     const publishedAt=new Date(Number(v.publishAt)*1000).toISOString(),body=decodeHTML(v.content||''),title=cleanText(v.title);
     return{url:`https://news.cnyes.com/news/id/${v.newsId}`,publishedAt,html:`<h1>${title}</h1><meta property="article:published_time" content="${publishedAt}">${body}`};
    });await articles(candidates);
