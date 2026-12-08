@@ -3,7 +3,7 @@ import {cleanText,matchesEPSIssuer} from '../../../public/eps-engine.js';
 import {evidenceExcerpt,explicitLeads} from './ai-eps.js';
 const norm=s=>cleanText(String(s??'')).normalize('NFKC').trim();
 const eps=/(?:\bEPS\b|每股(?:稅後)?(?:盈餘|純益|獲利|收益))/i;
-const forecast=/預估|預測|估計|預期|法人估|上看|將達|將衝|挑戰|forecast|estimate|consensus|project|expect/i;
+const forecast=/預估|預測|估計|預期|法人估|上看|將達|將衝|挑戰|共識|forecast|estimate|consensus|project|expect/i;
 const excluded=/單季|近四季|TTM|累計|上半年|下半年|\bQ[1-4]\b|第[一二三四1-4]季|美元|美金|港幣|人民幣|\bUSD\b|\bADR\b|目標價|本益比|市盈率|target price|P\/E|成長率|年增率|YoY|%/i;
 const yr='(?:20\\d{2}|(?:民國\\s*)?1\\d{2}\\s*年)';
 const number='[+-]?\\d+(?:\\.\\d+)?';
@@ -24,20 +24,41 @@ function publicUrl(raw){
  return u.href;
  }catch{return null;}
 }
+// Parse each annual EPS phrase independently of surrounding unrelated metrics.
 export function forecastPairs(text,years,heading=''){
- const s=norm(text),h=norm(heading),allowed=new Set(years),out=[],seen=new Set();
- if(!s||excluded.test(s)||/區間|[~～]|(?:\d)\s*至\s*\d/.test(s)||!eps.test(s+' '+h)||!forecast.test(s+' '+h))return [];
- const add=(token,n)=>{const year=fiscal(token),value=Number(n),k=year+'|'+value;if(!allowed.has(year)||!Number.isFinite(value)||Math.abs(value)>10000||seen.has(k))return;seen.add(k);out.push({year,eps:value});};
- const list=s.match(new RegExp('('+yr+'(?:\\s*年?\\s*[、,，/及和與]\\s*'+yr+'){1,4})\\s*年?\\s*(?:的)?\\s*(?:全年)?\\s*(?:預估|預測|估計|預期)?\\s*(?:EPS|每股(?:稅後)?(?:盈餘|純益|獲利))\\s*(?:預估|預測|估計|預期)?\\s*(?:分別為|依序為|分別是)\\s*('+number+'\\s*元?(?:\\s*[、,，/及和與]\\s*'+number+'\\s*元?){1,4})','i'));
- if(list){const ys=list[1].match(new RegExp(yr,'g'))||[],vs=list[2].match(new RegExp(number,'g'))||[];if(ys.length===vs.length)ys.forEach((y,i)=>add(y,vs[i]));return out;}
- const parts=s.split(new RegExp('[、，,。；;\\n](?=\\s*'+yr+')','u'));
- for(const p of parts){
-  if(/實際|已公布|已公告|歷史|去年|今年|明年|後年/.test(p)||excluded.test(p))continue;
-  if([...p.matchAll(new RegExp(yr,'g'))].length!==1)continue;
-  const m=p.match(new RegExp('('+yr+')\\s*年?(?:度)?\\s*[:：]?\\s*(?:(?:全年|法人|預估|預測|估計|預期|的|EPS|每股(?:稅後)?(?:盈餘|純益|獲利|收益)|為|是|約|上看|將達|將衝|挑戰|達|[:：])\\s*){0,9}('+number+')\\s*(?:元(?:[／/]股)?|(?=$|[，,。；;]))','i'));
-  if(m&&!/^\d{4}$/.test(m[2]))add(m[1],m[2]);
+ const s=norm(text).replace(/[今明後]\s*\(\s*(20\d{2})\s*\)\s*年/g,'$1年'),h=norm(heading);
+ const allowed=new Set(years),out=[],seen=new Set();
+ const metric='(?:EPS|每股(?:稅後)?(?:盈餘|純益|獲利|收益))';
+ const verb='(?:預估|預測|估計|預期|為|是|約|上看|看至|看到|看|將達|將衝上|將衝|挑戰|可達|達|估為|估|[:：])';
+ const prefix='(?:全年|整年|年度|今年度|明年度|後年度|的|法人|預估|預測|估計|預期|[:：])';
+ const Y='(?<!\\d)('+yr+')(?:\\s*年(?:度)?)?';
+ const E='(?![\\d.])\\s*(?:元(?:[／/]股)?(?!\\s*(?:[~～]|至\\s*[+-]?\\d|到\\s*[+-]?\\d|美金|美元|人民幣|港幣|%))|(?=\\s*(?:$|[，,。；;、\\n])))(?!\\s*[~～%])';
+ if(!s||!eps.test(s+' '+h)||!forecast.test(s+' '+h)||/美元|美金|港幣|人民幣|\bUSD\b|\bADR\b/i.test(s+' '+h))return [];
+ const add=(token,n)=>{const year=fiscal(token),value=Number(n),k=year+'|'+value;if(!allowed.has(year)||!Number.isFinite(value)||Math.abs(value)>10000||seen.has(k)||/^\d{4}$/.test(n))return;seen.add(k);out.push({year,eps:value});};
+ const list=new RegExp('('+yr+'(?:\\s*年?\\s*[、,，/及和與]\\s*'+yr+'){1,4})\\s*年?\\s*(?:的)?\\s*(?:全年)?\\s*(?:預估|預測|估計|預期)?\\s*'+metric+'\\s*(?:預估|預測|估計|預期)?\\s*(?:分別為|依序為|分別是|分別達)\\s*('+number+'\\s*元?(?:\\s*[、,，/及和與]\\s*'+number+'\\s*元?){1,4})(?![\\d.%])','gi');
+ for(const m of s.matchAll(list)){
+  const before=s.slice(Math.max(0,m.index-35),m.index);
+  if(/實際|歷史|已公布|已公告/.test(before.split(/[，,。；;、]/).at(-1)))continue;
+  const ys=m[1].match(new RegExp(yr,'g'))||[],vs=m[2].match(new RegExp(number,'g'))||[];
+  if(ys.length===vs.length)ys.forEach((y,i)=>add(y,vs[i]));
  }
- return out;
+ const direct=new RegExp(Y+'\\s*(?:'+prefix+'\\s*){0,6}'+metric+'\\s*(?:'+verb+'\\s*){0,6}('+number+')'+E,'gi');
+ const carry=new RegExp('^\\s*[、，,]\\s*'+Y+'\\s*(?:全年\\s*)?(?:'+verb+'\\s*){1,4}('+number+')'+E,'i');
+ for(const m of s.matchAll(direct)){
+  const prev=s.slice(Math.max(0,m.index-45),m.index).split(/[，,。；;、]/).at(-1)||'';
+  if(/實際|歷史|已公布|已公告|上修前|原先/.test(prev))continue;
+  add(m[1],m[2]);
+  let rest=s.slice(m.index+m[0].length);
+  for(let i=0;i<3;i++){const n=rest.match(carry);if(!n)break;add(n[1],n[2]);rest=rest.slice(n[0].length);}
+ }
+ const reverse=new RegExp(metric+'\\s*(?:預估|預測|估計|預期|共識)\\s*[:：]?\\s*'+Y+'\\s*(?:'+verb+'\\s*){0,4}('+number+')'+E,'gi');
+ for(const m of s.matchAll(reverse))add(m[1],m[2]);
+ const headingOnly=eps.test(h)&&forecast.test(h)&&!excluded.test(h)&&!/實際|歷史|營收|淨利|毛利|股價|季度|季報|Q[1-4]/i.test(h);
+ if(headingOnly){
+  const compact=new RegExp('^\\s*'+Y+'\\s*(?:全年|年度|今年度|明年度|後年度|[:：]|預估|估計|預測|為|約|上看|看|達|是|\\s){0,8}('+number+')'+E+'\\s*$','i');
+  for(const p of s.split(/[、，,。；;\n]/u)){const m=p.match(compact);if(m)add(m[1],m[2]);}
+ }
+ return out.sort((a,b)=>a.year-b.year);
 }
 function blocksOf(overview){
  const out=[];
