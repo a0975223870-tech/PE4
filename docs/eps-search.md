@@ -86,3 +86,9 @@ Excel 以 Artifact Tool 重算，確認共識來源連結、獨立券商平均�
 - 開啟個股先顯示共享快取，再自動執行一般更新，不必選取新聞或匯入文字。撤除瀏覽器擴充功能與手動 EPS 匯入頁。
 - 依股票與年度保存最近查詢時間；一般更新優先使用7天內的有效資料，無資料年度30分鐘內不重複嘗試，逾期只查缺漏或需更新年度。深度搜尋及手動補查仍可略過快取，遵守免費額度。
 - 公開預估線索不當作已核實共識；保留原有自行估值與來源連結。維持現有搜尋 API、免費用量防線，不開通 Google Search Grounding 或新增付費服務。全自動查詢不保證每檔每年都找到資料。
+
+## Google AI 摘要優先搜尋（2026-12-08）
+- SerpApi 免費方案提供每月250次搜尋；將股票與待查年度合併為一個台灣繁中 Google 查詢。若有 AI Overview page_token，立即發出最多一次補查。不保證每次回傳 AI 摘要。一般搜尋及引用文章摘要也可成為公開參考線索，缺少的年度再使用原有公開搜尋、Tavily 或 Gemini 閱讀。
+- Supabase Edge Function secret: `SERPAPI_API_KEY`（僅限伺服器，請勿加入 GitHub、前端或聊天）。先驗證 Account API 顯示有效、月費0、每月250次且無額外 credits 的免費方案，另設每日16、每月225次預扣上限；每次查詢最多2次搜尋請求。若方案欄位無法確認或額度不足，立即轉用既有來源，不自動升級、不付款。Account API 查核不計入 SerpApi 搜尋額度。已有資料仍優先使用共享7天快取。
+- 新增 `google_ai_overview`、`google_snippet` 兩種非已核實參考資料類型；保留來源連結，Google AI 摘要本身不代表已逐篇驗證原文或正式法人共識。已驗證資料優先；不自動覆寫使用者自行估值。
+- 參考：https://serpapi.com/google-ai-overview-api 、https://serpapi.com/ai-overview 、https://serpapi.com/account-api 、https://serpapi.com/pricing 。正式帳號須設定金鑰後驗證繁中結果與實際免費方案回傳欄位。
