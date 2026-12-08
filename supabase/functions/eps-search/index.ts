@@ -1,4 +1,5 @@
 import {searchEPS} from './search.js';
+import {GEMINI_MODEL,explicitLeads,geminiRead} from './ai-eps.js';
 import {searchStatus} from '../../../public/eps-engine.js';
 import {PUBLIC_KEY} from './public-key.ts';
 import {publicCompany} from './company.js';
@@ -8,12 +9,13 @@ async function db(path:string,options:any={}){const r=await fetch(`${API}/rest/v
 const hash=async(s:string)=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 async function budget(bucket:string,limit:number,period=today()){return await db('rpc/pe_eps_take_budget',{method:'POST',body:JSON.stringify({p_bucket:bucket,p_period:period,p_limit:limit})});}
+const geminiReady=()=>!!Deno.env.get('GEMINI_API_KEY')&&Deno.env.get('GEMINI_FREE_TIER_CONFIRMED')==='true';
 async function limits(){return(await db('pe_eps_config?name=eq.limits&select=value'))[0].value;}
 async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=false){
  const settings=await limits(),old=(await db(`pe_eps_cache?stock_id=eq.${stock.id}&select=*`))[0];
  const prior=(await db(`pe_eps_reports?stock_id=eq.${stock.id}&select=payload&order=published_at.desc&limit=150`)).map((r:any)=>r.payload).filter((r:any)=>Date.parse(r.publishedAt)<=Date.now()&&Date.now()-Date.parse(r.publishedAt)<=365*86400000);
  if(mode==='cached'||(mode==='normal'&&old?.successful_at&&years.every(y=>prior.some((r:any)=>r.years.some((f:any)=>f.year===y)))&&Date.now()-Date.parse(old.attempted_at||0)<settings.cache_minutes*60000))return{...(old?.payload||{stock,years,reports:prior,failures:[]}),years,reports:prior,status:prior.length?'cached':old?.payload?.status||'not_found',yearStates:years.map(year=>({year,status:prior.some((r:any)=>r.years.some((f:any)=>f.year===year))?'cached':old?.payload?.yearStates?.find((s:any)=>s.year===year)?.status||'not_found'})),lastSuccessAt:old?.successful_at||null,cached:true,metrics:{requests:0,paidRequests:0,searchApiCost:0,latencyMs:0}};
- if(!await budget('actor:'+actor,settings.actor_daily_runs)||!await budget('global:free',settings.daily_free_runs))return{stock,years,reports:prior,discoveryLinks:old?.payload?.discoveryLinks||[],status:'quota_exceeded',cached:!!prior.length,lastSuccessAt:old?.successful_at||null,failures:[{source:'搜尋額度',status:'quota_exceeded',reason:'已達今日更新上限，保留上次有效資料'}]};
+ if(!await budget('actor:'+actor,settings.actor_daily_runs)||!await budget('global:free',settings.daily_free_runs))return{stock,years,reports:prior,discoveryLinks:old?.payload?.discoveryLinks||[],aiLeads:old?.payload?.aiLeads||[],aiStatus:'lookup_limited',status:'quota_exceeded',cached:!!prior.length,lastSuccessAt:old?.successful_at||null,failures:[{source:'搜尋額度',status:'quota_exceeded',reason:'已達今日更新上限，保留上次有效資料'}]};
  // Tavily uses its own free-only budget. No paid-provider path is enabled.
  let tavilyCount=0,usage:any=null,blocked=false;
  const tavily=Deno.env.get('TAVILY_API_KEY');
@@ -41,8 +43,39 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
  }:null;
  let found;
  try{found=await searchEPS({stock,years,mode,maxRequests:mode==='deep'||mode==='missing'?30:18,tavilySearch,priorReports:prior,cachedDiscovery:old?.payload?.discoveryLinks||[]});}catch(error){found={stock,years,reports:[],status:'connection_error',failures:[{source:'搜尋服務',status:'connection_error',reason:String(error)}],queries:[],attemptedAt:new Date().toISOString(),metrics:{requests:0,latencyMs:0,paidRequests:0,searchApiCost:0}};}
+ // AI is supplementary: retain deterministic results and prior data on errors.
+ // Only bounded public excerpts are sent, never user snapshots or credentials.
+ const evidence=found.evidenceInputs||[];delete found.evidenceInputs;
+ const missing=years.filter(year=>![...prior,...found.reports].some((r:any)=>r.verified&&r.years.some((y:any)=>y.year===year&&[y.mean,y.median,y.min,y.max,y.reportedValue].some(Number.isFinite))));
+ let aiStatus='not_needed',aiRequests=0,aiLeads=explicitLeads(evidence,missing,stock);
+ if(missing.length){
+  if(!geminiReady())aiStatus='setup_required';
+  else if(!allowPaid)aiStatus='login_required';
+  else if(!evidence.length)aiStatus='no_evidence';
+  else {
+   try{
+    const period=today(),month=period.slice(0,7);
+    if(!await budget('gemini:global:day',15,period)||!await budget('gemini:global:month',300,month))aiStatus='free_limit';
+    else{
+     aiRequests=1;
+     const suggested=await geminiRead({key:Deno.env.get('GEMINI_API_KEY')!,stock,years:missing,inputs:evidence});
+     const dedup=new Map([...aiLeads,...suggested].map((x:any)=>[[x.sourceUrl,x.year,x.eps].join('|'),x]));
+     aiLeads=[...dedup.values()];
+     aiStatus=suggested.length?'ready':'no_match';
+    }
+   }catch(error){aiStatus='unavailable';found.failures.push({source:'Gemini AI 閱讀',status:'unverified',reason:'AI 閱讀暫時無法完成，保留一般搜尋結果。'});}
+  }
+ }
+ const leadMap=new Map<string,any>();
+ for(const item of [...(old?.payload?.aiLeads||[]),...aiLeads.map((x:any)=>({...x,observedAt:found.attemptedAt}))]){
+  if(item.stockId!==stock.id||item.verified!==false||!Number.isInteger(item.year)||!Number.isFinite(item.eps)||!item.sourceUrl||!item.observedAt||Date.now()-Date.parse(item.observedAt)>30*86400000||!Number.isFinite(Date.parse(item.observedAt)))continue;
+  leadMap.set([item.sourceUrl,item.year,item.eps].join('|'),item);
+ }
+ found.aiLeads=[...leadMap.values()].slice(-24);
+ found.aiStatus=aiStatus;found.aiConfigured=geminiReady();found.metrics.aiRequests=aiRequests;
+ found.metrics.latencyMs=Math.max(found.metrics.latencyMs||0,Date.now()-Date.parse(found.attemptedAt));
  found.metrics.paidRequests=0;found.metrics.tavilyCreditsReserved=tavilyCount;found.metrics.searchApiCost=0;
- const resultFailures=found.failures.filter((f:any)=>f.source!=='Tavily 免費搜尋');
+ const resultFailures=found.failures.filter((f:any)=>f.source!=='Tavily 免費搜尋'&&f.source!=='Gemini AI 閱讀');
  for(const r of found.reports){const reportId=await hash(JSON.stringify([r.stockId,r.provider,r.publishedAt,r.sourceUrl,r.years]));await db('pe_eps_reports?on_conflict=report_id',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify({report_id:reportId,stock_id:stock.id,provider:r.provider,published_at:r.publishedAt,obtained_at:r.obtainedAt,payload:r})});}
  const fetched=found.reports,merged=new Map([...prior,...fetched].map((r:any)=>[`${r.provider}|${r.sourceUrl}|${r.publishedAt}`,r]));found.reports=[...merged.values()];
  const lastSuccessAt=fetched.length?found.attemptedAt:old?.successful_at||null;
@@ -70,7 +103,7 @@ Deno.serve(async req=>{
  try{
   const text=await req.text();if(text.length>8000)return response({error:'查詢內容過長'},413);const body=JSON.parse(text),mode=['normal','deep','missing','cached','scheduled','health'].includes(body.mode)?body.mode:'normal';
   if(mode==='health'){
-   const result:any={ready:true,paidSearchConfigured:false,tavilyConfigured:!!Deno.env.get('TAVILY_API_KEY'),tavilyLimits:{monthly:900,daily:30,actorDaily:null},limits:await limits()};
+   const result:any={ready:true,paidSearchConfigured:false,tavilyConfigured:!!Deno.env.get('TAVILY_API_KEY'),geminiConfigured:!!Deno.env.get('GEMINI_API_KEY'),geminiEnabled:geminiReady(),geminiModel:GEMINI_MODEL,geminiLimits:{daily:15,monthly:300},tavilyLimits:{monthly:900,daily:30,actorDaily:null},limits:await limits()};
    // Only the existing internal cron credential can request account-level diagnostics.
    const secret=req.headers.get('x-pe-cron-secret'),key=Deno.env.get('TAVILY_API_KEY');
    if(secret&&key){const expected=(await db('pe_eps_config?name=eq.cron_sha256&select=value'))[0]?.value;
