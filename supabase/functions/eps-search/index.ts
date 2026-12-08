@@ -29,7 +29,9 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
    // Null PAYGO limit is unknown, not proof of disabled billing. Only permit a confirmed free plan with zero PAYGO usage, known remaining free credits, and a 100-credit buffer plus pre-reserved quotas. Positive or unknown non-null PAYGO limits are blocked.
    if(!a||!k||String(a.current_plan).toLowerCase()!=='researcher'||(a.paygo_limit!==0&&a.paygo_limit!==null)||a.paygo_usage!==0||!Number.isInteger(a.plan_usage)||a.plan_usage<0||!Number.isFinite(a.plan_limit)||a.plan_limit!==1000||a.plan_usage+tavilyCount>=900||!Number.isFinite(k.usage)||(k.limit!==null&&k.limit!==undefined&&(!Number.isFinite(k.limit)||k.usage+tavilyCount>=k.limit)))throw Object.assign(Error('Tavily 免費方案或超額付費狀態未通過驗證，已停止搜尋'),{status:'quota_exceeded'});
    const period=today(),month=period.slice(0,7);
-   if(!await budget('tavily:global:month',900,month)||!await budget('tavily:global:day',30,period)||!await budget('tavily:actor:'+actor,6,period))throw Object.assign(Error('Tavily 免費搜尋額度已達上限'),{status:'quota_exceeded'});
+   if(!await budget('tavily:actor:'+actor,18,period))throw Object.assign(Error('已達個人每日 18 Credits 免費上限'),{status:'quota_exceeded'});
+   if(!await budget('tavily:global:day',30,period))throw Object.assign(Error('已達全站每日 30 Credits 免費上限'),{status:'quota_exceeded'});
+   if(!await budget('tavily:global:month',900,month))throw Object.assign(Error('已達全站每月 900 Credits 免費上限'),{status:'quota_exceeded'});
    tavilyCount++;
    const r=await fetch('https://api.tavily.com/search',{method:'POST',headers:{Authorization:'Bearer '+tavily,'Content-Type':'application/json'},redirect:'error',body:JSON.stringify({query,search_depth:'basic',auto_parameters:false,max_results:8,include_answer:false,include_raw_content:false,include_usage:true}),signal:AbortSignal.timeout(10000)});
    if(!r.ok)throw Object.assign(Error('Tavily 搜尋 HTTP '+r.status),{status:[429,432,433].includes(r.status)?'quota_exceeded':'connection_error'});
@@ -47,6 +49,14 @@ async function run(stock:any,years:number[],mode:string,actor:string,allowPaid=f
  found.yearStates=years.map(year=>({year,status:fetched.some((r:any)=>r.years.some((y:any)=>y.year===year))?'fresh':prior.some((r:any)=>r.years.some((y:any)=>y.year===year))?'cached':searchStatus([], [year],found.failures)}));
  if(!fetched.length&&prior.length)found.status=years.every(year=>prior.some((r:any)=>r.years.some((y:any)=>y.year===year)))?'cached':searchStatus(prior,years,found.failures);
  else found.status=searchStatus(found.reports,years,found.failures);
+ // Preserve earlier discovery links when a later request hits rate limits or times out.
+ const linkMap=new Map<string,any>();
+ for(const item of [...(old?.payload?.discoveryLinks||[]),...(found.discoveryLinks||[])]){
+  if(!item?.url||typeof item.url!=='string')continue;
+  const previous=linkMap.get(item.url);
+  linkMap.set(item.url,{...previous,...item,searchYears:[...new Set([...(previous?.searchYears||[]),...(item.searchYears||[])])]});
+ }
+ found.discoveryLinks=[...linkMap.values()].slice(-18);
  const payload={...found,lastSuccessAt,cached:found.status==='cached',paidSearchEnabled:false,tavilyEnabled:!!tavilySearch};
  await db('pe_eps_cache?on_conflict=stock_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({stock_id:stock.id,stock,years,payload,attempted_at:found.attemptedAt,successful_at:lastSuccessAt})});
  await db('pe_eps_runs',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({stock_id:stock.id,mode,status:found.status,latency_ms:found.metrics.latencyMs,requests:found.metrics.requests,paid_requests:0,failures:found.failures,queries:found.queries})});
@@ -60,7 +70,7 @@ Deno.serve(async req=>{
  try{
   const text=await req.text();if(text.length>8000)return response({error:'查詢內容過長'},413);const body=JSON.parse(text),mode=['normal','deep','missing','cached','scheduled','health'].includes(body.mode)?body.mode:'normal';
   if(mode==='health'){
-   const result:any={ready:true,paidSearchConfigured:false,tavilyConfigured:!!Deno.env.get('TAVILY_API_KEY'),tavilyLimits:{monthly:900,daily:30,actorDaily:6},limits:await limits()};
+   const result:any={ready:true,paidSearchConfigured:false,tavilyConfigured:!!Deno.env.get('TAVILY_API_KEY'),tavilyLimits:{monthly:900,daily:30,actorDaily:18},limits:await limits()};
    // Only the existing internal cron credential can request account-level diagnostics.
    const secret=req.headers.get('x-pe-cron-secret'),key=Deno.env.get('TAVILY_API_KEY');
    if(secret&&key){const expected=(await db('pe_eps_config?name=eq.cron_sha256&select=value'))[0]?.value;
