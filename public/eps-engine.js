@@ -56,12 +56,25 @@ export function parseEPSArticle({html,url,stock,obtainedAt=new Date().toISOStrin
  if(!reports.length){
   const firm='(?:[\\p{Script=Han}]{2,10}(?:證券|投顧|投信)|摩根士丹利|摩根大通|高盛|瑞銀|美銀|花旗|里昂|匯豐|滙豐|麥格理|野村)',yearToken='(?:20\\d{2}|1\\d{2})年(?:度)?|今年|明年|後年';
   const pattern=new RegExp(`(${firm})[^。！？]{0,40}?(?:預估|預測|估計|預期)[^。！？]{0,25}?(${yearToken})[^。！？]{0,45}?(?:EPS|每股(?:純益|盈餘|獲利))[^0-9+\\-。！？]{0,12}([+-]?\\d+(?:\\.\\d+)?)\\s*元`,'giu');
+  // Explicitly ordered multi-year EPS ranges; no inferred or missing values.
+  const namedInstitution=raw=>{const name=raw.replace(/^(?:根據|報導指出|國內|本土|據)+/u,'').trim();return !name||/某|未具名|不具名|一家|多家/.test(name)||/^(?:法人|外資|投信|投顧|證券|分析師|市場共識|外資券商|本國券商|券商)$/.test(name)?null:name;};
+  const annualValue=(year,value,evidence)=>({year,median:value,mean:value,min:value,max:value,previous:{},evidence:[evidence]});
+  const rangePattern=new RegExp('('+firm+')[^。！？；]{0,30}?(?:預估|預測|估計|預期)[^。！？；]{0,40}?((?:20\\d{2}|1\\d{2}))\\s*年?\\s*(?:至|到|[-–—～~])\\s*((?:20\\d{2}|1\\d{2}))\\s*年(?:度)?([^。！？；]{0,160}?)(?:EPS|每股(?:純益|盈餘|獲利))\\s*(?:分別(?:為|達|是)|依序(?:為|達|是))\\s*([+-]?\\d+(?:\\.\\d+)?\\s*元?(?:\\s*(?:、|，|,|及|和|與|以及)\\s*[+-]?\\d+(?:\\.\\d+)?\\s*元?){1,5})(?![\\d.])','giu');
+  const matchedRanges=[];
+  for(const match of plain.matchAll(rangePattern)){
+   const institution=namedInstitution(match[1]),from=rocYear(match[2]),to=rocYear(match[3]);
+   const nums=[...match[5].matchAll(/[+-]?\d+(?:\.\d+)?/g)].map(m=>Number(m[0]));
+   if(!institution||!from||!to||to-from<1||to-from>4||nums.length!==to-from+1||!nums.every(Number.isFinite)||/單季|累計|近四季|TTM|[QＱ][1-4]|第?[一二三四1-4]季|前[一二三四1234]季|上半年|下半年/i.test(match[0]))continue;
+   const evidence=match[0].slice(0,160),values=nums.map((v,i)=>annualValue(from+i,v,evidence));
+   reports.push({stockId:stock.id,stockName:stock.name,provider:institution,type:'named',publishedAt,sourceUrl,sourceTitle:title,obtainedAt,metric:'annual-eps',currency:'TWD',years:values,verified:true});
+   matchedRanges.push([match.index,match.index+match[0].length]);
+  }
   for(const match of plain.matchAll(pattern)){
-   if(/單季|累計|近四季|TTM|[QＱ][1-4]|第?[一二三四1-4]季|前[一二三四1234]季|上半年|下半年/i.test(match[0]))continue;
+   if(matchedRanges.some(([start,end])=>match.index>=start&&match.index<end)||/單季|累計|近四季|TTM|[QＱ][1-4]|第?[一二三四1-4]季|前[一二三四1234]季|上半年|下半年|(?:20\d{2}|1\d{2})\s*年?\s*(?:至|到|[-–—～~])\s*(?:20\d{2}|1\d{2})\s*年/i.test(match[0]))continue;
    const base=Number(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric'}).format(new Date(publishedAt)))-1911,token=match[2],year=/今年|明年|後年/.test(token)?base+(['今年','明年','後年'].indexOf(token)):rocYear(token),value=Number(match[3]);
    if(!year||!Number.isFinite(value))continue;
-   const institution=match[1].replace(/^(?:根據|報導指出|國內|本土|據)+/u,'');
-   if(/某|未具名|不具名|一家|多家/.test(institution)||!institution)continue;
+   const institution=namedInstitution(match[1]);
+   if(!institution)continue;
    reports.push({stockId:stock.id,stockName:stock.name,provider:institution,type:'named',publishedAt,sourceUrl,sourceTitle:title,obtainedAt,metric:'annual-eps',currency:'TWD',years:[{year,median:value,mean:value,min:value,max:value,previous:{},evidence:[match[0].slice(0,160)]}],verified:true});
   }
  }
