@@ -42,6 +42,43 @@ export function matchesEPSIssuer(title,stock){
  // No explicit ticker: accept the resolved, nonnumeric issuer name in title.
  return !!name&&name!==id&&!/^\d+$/.test(name)&&t.includes(name);
 }
+// Explicit year/value pairs only; never infer missing annual values.
+function explicitProseReports({raw,stock,publishedAt,sourceUrl,sourceTitle,obtainedAt}){
+ const base=Number(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric'}).format(new Date(publishedAt)))-1911;
+ const firm='(?:摩根士丹利|摩根大通|高盛|瑞銀|美銀|花旗|里昂|匯豐|滙豐|麥格理|野村|[\\p{Script=Han}]{2,8}(?:證券|投顧|投信))';
+ const anon='(?:未具名法人|不具名法人|本土投顧|國內投顧|本土券商|外資券商|某券商|某投顧|法人|券商)';
+ const yt='(?:(?:20\\d{2}|1\\d{2})(?:年(?:度)?)?|今年|明年|後年)',num='[+-]?\\d+(?:\\.\\d+)?',sep='(?:、|，|,|及|和|與|以及)';
+ const lead='(?:^|[，,；;。！？：:\\s])('+anon+'|'+firm+')(?:指出|表示|報告指出|在報告中)?[，,：:\\s]*(?:預估|預測|估計|預期)[\\s：:]*';
+ const metric='(?:EPS|每股(?:純益|盈餘|獲利))';
+ const list=new RegExp(lead+'('+yt+'(?:\\s*'+sep+'\\s*'+yt+'){1,4})\\s*'+metric+'\\s*(?:分別|依序)(?:為|達|是)\\s*('+num+'\\s*元?(?:\\s*'+sep+'\\s*'+num+'\\s*元?){0,3}\\s*'+sep+'\\s*'+num+'\\s*元)(?![\\d.])','giu');
+ const single=new RegExp(lead+'('+yt+')\\s*'+metric+'\\s*(?:為|達|是|可達|將達|上看)\\s*('+num+')\\s*元(?![\\d.])','giu');
+ const parseYear=t=>['今年','明年','後年'].includes(t)?base+['今年','明年','後年'].indexOf(t):rocYear(t);
+ const blocked=/單季|累計|近四季|TTM|[QＱ][1-4]|第?[一二三四1-4]季|前[一二三四1234]季|上半年|下半年|美元|美金|人民幣|港幣|ADR|實際EPS|稀釋後/i;
+ const groups=new Map();
+ for(const match of String(raw).matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)){
+  const p=cleanText(match[1]).normalize('NFKC');
+  const ids=[...p.matchAll(/(?:^|[^0-9A-Za-z])(\d{4,6}[A-Z]{0,2})(?:\s*[-.]\s*(?:TW|TWO)\b|(?=\s*\)))/gi)].map(x=>x[1].toUpperCase());
+  if(ids.some(id=>id!==String(stock.id)))continue;
+  for(const sentence of p.split(/[。！？；;\n]/u)){
+   if(!sentence||blocked.test(sentence))continue;
+   for(const [pattern,isList] of [[list,true],[single,false]])for(const m of sentence.matchAll(pattern)){
+    const attribution=m[1],anonymous=new RegExp('^'+anon+'$','u').test(attribution);
+    const institution=attribution.replace(/^(?:根據|國內|本土|據)+/u,'').trim();
+    if(!anonymous&&(!institution||/某|未具名|不具名|一家|多家/.test(institution)||/^(?:法人|外資|投信|投顧|證券|分析師|券商)$/.test(institution)))continue;
+    const tokens=isList?[...m[2].matchAll(new RegExp(yt,'gu'))].map(x=>x[0]):[m[2]],ys=tokens.map(parseYear);
+    const values=isList?[...m[3].matchAll(new RegExp(num,'g'))].map(x=>Number(x[0])):[Number(m[3])];
+    if(ys.length!==values.length||new Set(ys).size!==ys.length||ys.some(y=>!Number.isInteger(y)||y<base||y>base+5)||!values.every(Number.isFinite))continue;
+    // Do not accept a partial match of an even longer numeric list.
+    if(isList&&/^\s*(?:、|，|,|及|和|與|以及)\s*[+-]?\d/.test(sentence.slice(m.index+m[0].length)))continue;
+    const provider=anonymous?'未具名法人（媒體引述）':institution,kind=anonymous?'reported':'named',key=kind+'|'+provider;
+    const group=groups.get(key)||{provider,type:kind,values:new Map(),conflicts:new Set()};
+    for(let i=0;i<ys.length;i++){const y=ys[i],v=values[i],old=group.values.get(y);if(old&&old.value!==v)group.conflicts.add(y);else group.values.set(y,{value:v,evidence:m[0].trim().slice(0,180)});}
+    groups.set(key,group);
+   }
+  }
+ }
+ return [...groups.values()].map(g=>({stockId:stock.id,stockName:stock.name,provider:g.provider,type:g.type,publishedAt,sourceUrl,sourceTitle,obtainedAt,metric:'annual-eps',currency:'TWD',years:[...g.values].filter(([year])=>!g.conflicts.has(year)).map(([year,{value,evidence}])=>g.type==='reported'?{year,reportedValue:value,median:null,mean:null,min:null,max:null,previous:{},evidence:[evidence]}:{year,median:value,mean:value,min:value,max:value,previous:{},evidence:[evidence]}),verified:true})).filter(r=>r.years.length);
+}
 export function parseEPSArticle({html,url,stock,obtainedAt=new Date().toISOString(),publicationOverride=null}){
  const sourceUrl=safeSourceUrl(url),errors=[];if(!sourceUrl)return{reports:[],errors:['來源網址尚未驗證']};
  const title=cleanText(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'');
@@ -80,7 +117,7 @@ export function parseEPSArticle({html,url,stock,obtainedAt=new Date().toISOStrin
    matchedRanges.push([match.index,match.index+match[0].length]);
   }
   for(const match of plain.matchAll(pattern)){
-   if(matchedRanges.some(([start,end])=>match.index>=start&&match.index<end)||/單季|累計|近四季|TTM|[QＱ][1-4]|第?[一二三四1-4]季|前[一二三四1234]季|上半年|下半年|(?:20\d{2}|1\d{2})\s*年?\s*(?:至|到|[-–—～~])\s*(?:20\d{2}|1\d{2})\s*年/i.test(match[0]))continue;
+   if(/分別|依序/.test(match[0])||matchedRanges.some(([start,end])=>match.index>=start&&match.index<end)||/單季|累計|近四季|TTM|[QＱ][1-4]|第?[一二三四1-4]季|前[一二三四1234]季|上半年|下半年|(?:20\d{2}|1\d{2})\s*年?\s*(?:至|到|[-–—～~])\s*(?:20\d{2}|1\d{2})\s*年/i.test(match[0]))continue;
    const base=Number(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric'}).format(new Date(publishedAt)))-1911,token=match[2],year=/今年|明年|後年/.test(token)?base+(['今年','明年','後年'].indexOf(token)):rocYear(token),value=Number(match[3]);
    if(!year||!Number.isFinite(value))continue;
    const institution=namedInstitution(match[1]);
@@ -88,7 +125,18 @@ export function parseEPSArticle({html,url,stock,obtainedAt=new Date().toISOStrin
    reports.push({stockId:stock.id,stockName:stock.name,provider:institution,type:'named',publishedAt,sourceUrl,sourceTitle:title,obtainedAt,metric:'annual-eps',currency:'TWD',years:[{year,median:value,mean:value,min:value,max:value,previous:{},evidence:[match[0].slice(0,160)]}],verified:true});
   }
  }
- if(!reports.length)errors.push('未找到可驗證的全年EPS預估表格或具名機構年度預估');
+ if(!reports.some(r=>r.type==='consensus')){
+  const prose=explicitProseReports({raw,stock,publishedAt,sourceUrl,sourceTitle:title,obtainedAt});
+  const grouped=new Map();
+  for(const r of [...reports,...prose]){
+   const key=r.type+'|'+r.provider,g=grouped.get(key)||{report:r,years:new Map(),conflicts:new Set()};
+   for(const y of r.years){const old=g.years.get(y.year),v=y.reportedValue??y.median,prev=old?.reportedValue??old?.median;
+    if(old&&prev!==v)g.conflicts.add(y.year);else g.years.set(y.year,y);
+   }grouped.set(key,g);
+  }
+  reports.splice(0,reports.length,...[...grouped.values()].map(g=>({...g.report,years:[...g.years.values()].filter(y=>!g.conflicts.has(y.year))})).filter(r=>r.years.length));
+ }
+ if(!reports.length)errors.push('未找到可驗證的全年EPS預估表格、具名機構或明確媒體引述');
  return{reports,errors};
 }
 export function namedReport(model,stock){
@@ -96,12 +144,12 @@ export function namedReport(model,stock){
  return{stockId:stock.id,stockName:stock.name,provider:'具名券商集合',type:'named',publishedAt:model.records[0]?.reportDate?model.records[0].reportDate+'T00:00:00+08:00':null,obtainedAt:model.updatedAt||null,sourceUrl:model.records[0]?.sourceUrl||null,sourceTitle:'近一年具名券商預估',years,institutions:model.records,verified:!!model.count};
 }
 export function chooseReport(reports,year,preferred){
- const rank=r=>r.type==='consensus'?0:r.provider==='具名券商集合'?1:2;
+ const rank=r=>r.type==='consensus'?0:r.provider==='具名券商集合'?1:r.type==='named'?2:3;
  return reports.filter(r=>r.verified&&r.years.some(y=>y.year===year)&&(preferred?r.provider===preferred:true)).sort((a,b)=>rank(a)-rank(b)||String(b.publishedAt).localeCompare(String(a.publishedAt)))[0]||null;
 }
-export function referenceValue(report,year,metric='median'){return report?.years.find(y=>y.year===year)?.[EPS_METRICS.includes(metric)?metric:'median']??null;}
+export function referenceValue(report,year,metric='median'){const y=report?.years.find(y=>y.year===year);return report?.type==='reported'?y?.reportedValue??null:y?.[EPS_METRICS.includes(metric)?metric:'median']??null;}
 export function revisionHistory(reports,year,provider,metric='median'){
- const list=reports.filter(r=>r.verified&&r.provider===provider&&r.provider!=='具名券商集合'&&Number.isFinite(referenceValue(r,year,metric))).sort((a,b)=>String(a.publishedAt).localeCompare(String(b.publishedAt))),out=[];
+ const list=reports.filter(r=>r.verified&&r.provider===provider&&r.provider!=='具名券商集合'&&r.type!=='reported'&&Number.isFinite(referenceValue(r,year,metric))).sort((a,b)=>String(a.publishedAt).localeCompare(String(b.publishedAt))),out=[];
  for(let i=0;i<list.length;i++){const r=list[i],y=r.years.find(y=>y.year===year),value=y[metric],previous=i?referenceValue(list[i-1],year,metric):y.previous?.[metric];if(Number.isFinite(previous)&&value!==previous)out.push({year,provider,metric,previous,value,change:value-previous,direction:value>previous?'up':'down',publishedAt:r.publishedAt,previousDate:i?list[i-1].publishedAt:null,sourceUrl:r.sourceUrl});}
  return out.reverse();
 }
@@ -113,7 +161,7 @@ export function mergeNamedEstimates(legacy,reports,year){
  return{...legacy,records:selected,count:selected.length,average:stats.mean,availableInstitutions:firms.size};
 }
 export function searchStatus(reports,years,failures=[]){
- const covered=years.filter(y=>reports.some(r=>r.verified&&r.years.some(x=>x.year===y&&EPS_METRICS.some(m=>Number.isFinite(x[m])))));
+ const covered=years.filter(y=>reports.some(r=>r.verified&&r.years.some(x=>x.year===y&&(EPS_METRICS.some(m=>Number.isFinite(x[m]))||(r.type==='reported'&&Number.isFinite(x.reportedValue))))));
  if(covered.length===years.length)return'fresh';if(covered.length)return'partial';
  if(failures.some(f=>f.status==='quota_exceeded'))return'quota_exceeded';if(failures.some(f=>f.status==='connection_error'))return'connection_error';if(failures.some(f=>f.status==='parse_error'))return'parse_error';if(failures.some(f=>f.status==='unverified'))return'unverified';return'not_found';
 }
