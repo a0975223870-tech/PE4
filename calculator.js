@@ -8,7 +8,7 @@ const yearLabel = f => f.year ? `${f.year} 年` : '未填年度';
 export function createCalculator({ onChange, getHistoryPE }) {
   let inputs = normalizeInputs();
   function fields(prefix) {
-    return inputs.forecasts.map((_, i) => `<div class="forecast-entry"><div class="forecast-fields"><label for="${prefix}-year-${i}">民國年度<input id="${prefix}-year-${i}" data-forecast-year="${i}" type="text" inputmode="numeric" autocomplete="off" maxlength="3"></label><label for="${prefix}-eps-${i}">自行預估 EPS（元）<input id="${prefix}-eps-${i}" data-forecast-eps="${i}" type="text" inputmode="decimal" autocomplete="off" placeholder="自行預估"></label></div><div class="forecast-pe" data-forecast-feedback="${i}"></div><div class="institution-reference" data-institution-slot="${i}" aria-live="polite"></div></div>`).join('');
+    return inputs.forecasts.map((_, i) => `<div class="forecast-entry"><div class="forecast-fields"><label for="${prefix}-year-${i}">民國年度<input id="${prefix}-year-${i}" data-forecast-year="${i}" type="text" inputmode="numeric" autocomplete="off" maxlength="3"></label><label for="${prefix}-eps-${i}">${prefix==='valuation'?'自訂 EPS（元）':'自行預估 EPS（元）'}<input id="${prefix}-eps-${i}" data-forecast-eps="${i}" type="text" inputmode="decimal" autocomplete="off" placeholder="自行預估"></label></div>${prefix==='overview'?`<div class="forecast-pe" data-forecast-feedback="${i}"></div><div class="institution-reference" data-institution-slot="${i}" aria-live="polite"></div>`:''}</div>`).join('');
   }
   $('overview-forecasts').innerHTML = fields('overview');
   $('valuation-forecasts').innerHTML = fields('valuation');
