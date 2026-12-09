@@ -21,9 +21,13 @@ export function weeklyKD(weeks,input={}) {
   });
 }
 export function weeklyData(snapshot,result,input={}) {
-  const settings=kdSettings(input),start=`${snapshot.endYear-4}-01-01`,end=`${snapshot.endYear}-12-31`;
-  // Reuse only the exact observations accepted by the historical analysis.
-  const prices=result.prices.filter(p=>p.date>=start&&p.date<=end);
+  const todayParts=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const part=type=>todayParts.find(p=>p.type===type).value;
+  const currentYear=Number(part('year')),end=part('year')+'-'+part('month')+'-'+part('day');
+  const settings=kdSettings(input),start=`${snapshot.endYear-4}-01-01`;
+  // Include accepted daily prices through the latest available trading day.
+  // The original five complete historical years and their PE statistics stay unchanged.
+  const prices=result.prices.filter(p=>p.date>=start&&p.date<=end).slice().sort((a,b)=>a.date.localeCompare(b.date));
   const groups=new Map(),dateIndex=new Map();
   for(const p of prices){
     const monday=mondayOf(p.date);let week=groups.get(monday);
@@ -40,5 +44,13 @@ export function weeklyData(snapshot,result,input={}) {
     const highDate=daily.find(p=>p.max===high).date,lowDate=daily.find(p=>p.min===low).date;
     return {year:row.year,roc:row.roc,high,low,highDate,lowDate,highIndex:dateIndex.get(highDate),lowIndex:dateIndex.get(lowDate),complete:row.completePrice};
   });
-  return {weeks,years,settings,start,end,firstDate:prices[0]?.date||'',lastDate:prices.at(-1)?.date||'',days:prices.length};
+  for(let year=snapshot.endYear+1;year<=currentYear;year++){
+    const daily=prices.filter(p=>Number(p.date.slice(0,4))===year),current=year===currentYear;
+    const lastDate=daily.at(-1)?.date||'';
+    if(!daily.length){years.push({year,roc:year-1911,high:null,low:null,complete:false,current,lastDate});continue;}
+    const high=Math.max(...daily.map(p=>p.max)),low=Math.min(...daily.map(p=>p.min));
+    const highDate=daily.find(p=>p.max===high).date,lowDate=daily.find(p=>p.min===low).date;
+    years.push({year,roc:year-1911,high,low,highDate,lowDate,highIndex:dateIndex.get(highDate),lowIndex:dateIndex.get(lowDate),complete:!current&&new Set(daily.map(p=>p.date.slice(5,7))).size===12,current,lastDate});
+  }
+  return {weeks,years,settings,start,end,currentYear,firstDate:prices[0]?.date||'',lastDate:prices.at(-1)?.date||'',days:prices.length};
 }
