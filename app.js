@@ -3,8 +3,8 @@ import { exportWorkbook } from './excel.js?v=20261208-auto7';
 import { createCalculator } from './calculator.js?v=20261208-valuation10';
 import { createResearchControls } from './research-ui.js?v=20261207-engine1';
 import { formatNumber, newestFirst } from './format.js?v=20261207-engine1';
-import { reportMarkup } from './report.js?v=20261207-engine1';
-import { bindWeeklyChart } from './weekly-chart.js?v=20261207-engine1';
+import { reportMarkup } from './report.js?v=20261209-weekly11';
+import { bindWeeklyChart } from './weekly-chart.js?v=20261209-weekly11';
 import { createInstitutionReferences } from './institutional-ui.js?v=20261208-general9';
 import * as storage from './storage.js';
 import {createAccount} from './account.js?v=20261207-engine1';
@@ -238,12 +238,37 @@ async function persist(snapshot) {
 }
 function syncInputs() { if (active) active.inputs = calculator.getInputs(); }
 const weeklyViews = new Map();
+// Report-only refresh; never change the saved snapshot or valuation statistics.
+const weeklyRefreshes = new WeakMap();
+function refreshReportWeekly(snapshot,base){
+  const old=weeklyRefreshes.get(snapshot),now=Date.now();
+  if(old?.pending||now-(old?.attemptedAt||0)<15*60*1000||now-Date.parse(snapshot.fetchedAt)<15*60*1000)return;
+  const entry={result:old?.result||base,attemptedAt:now,pending:true,status:'正在補查最新週線行情…'};
+  weeklyRefreshes.set(snapshot,entry);
+  const epoch=storageEpoch,first=`${snapshot.endYear+1}-01-01`,previousLast=entry.result.prices.at(-1)?.date;
+  fm('TaiwanStockPrice',snapshot.stock.id,first).then(raw=>{
+    const latest=analyze({...snapshot,fetchedAt:new Date().toISOString(),raw:{...snapshot.raw,prices:raw}}).prices.filter(p=>p.date>=first);
+    if(!latest.length)throw Error('尚無可用的新行情');
+    const combined=new Map(entry.result.prices.map(p=>[p.date,p]));
+    for(const p of latest)combined.set(p.date,p);
+    entry.result={...base,prices:[...combined.values()].sort((a,b)=>a.date.localeCompare(b.date))};
+    entry.status='週線已補查至 '+entry.result.prices.at(-1).date;
+    if(active===snapshot&&epoch===storageEpoch&&entry.result.prices.at(-1)?.date!==previousLast){
+      const key=storage.keyFor(snapshot),state=weeklyViews.get(key);
+      if(state)weeklyViews.set(key,{settings:state.settings});
+    }
+  }).catch(()=>{entry.status='最新行情補查未完成，保留原有週線及實際資料日期。';}).finally(()=>{
+    entry.pending=false;
+    if(active===snapshot&&epoch===storageEpoch&&document.body.dataset.view==='report')renderFullReport();
+  });
+}
 function renderFullReport(printing = false) {
   if (!active || !analysis) return;
   syncInputs();
-  const key = storage.keyFor(active), state = weeklyViews.get(key) || {};
-  $('report-document').innerHTML = reportMarkup(active, analysis, undefined, { ...researchControls.getAnnualEPS(), weekly: state.settings, weeklyView: state.view, printing });
-  if (!printing) bindWeeklyChart($('report-document').querySelector('[data-weekly-report]'), active, analysis, state, next => weeklyViews.set(key, next));
+  if(!printing&&document.body.dataset.view==='report')refreshReportWeekly(active,analysis);
+  const key = storage.keyFor(active), state = weeklyViews.get(key) || {}, refreshed=weeklyRefreshes.get(active), weeklyResult=refreshed?.result||analysis;
+  $('report-document').innerHTML = reportMarkup(active, analysis, undefined, { ...researchControls.getAnnualEPS(), weekly: state.settings, weeklyView: state.view, printing, weeklyResult,weeklyRefreshStatus:refreshed?.status });
+  if (!printing) bindWeeklyChart($('report-document').querySelector('[data-weekly-report]'), active, weeklyResult, state, next => weeklyViews.set(key, next));
 }
 let titleBeforePrint;
 $('export-pdf').onclick = () => {
