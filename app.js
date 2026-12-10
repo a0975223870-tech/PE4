@@ -1,9 +1,9 @@
 import { API, METHODS, analyze, historicalPE, latestCatalog, normalize, normalizeInputs, reportText, resolveStock, taipeiYear, validateSnapshot } from './analysis.js?v=20261207-engine1';
 import { exportWorkbook } from './excel.js?v=20261208-auto7';
-import { createCalculator } from './calculator.js?v=20261208-valuation10';
+import { createCalculator } from './calculator.js?v=20261210-pdf12';
 import { createResearchControls } from './research-ui.js?v=20261207-engine1';
 import { formatNumber, newestFirst } from './format.js?v=20261207-engine1';
-import { reportMarkup } from './report.js?v=20261209-weekly11';
+import { reportMarkup } from './report.js?v=20261210-pdf12';
 import { bindWeeklyChart } from './weekly-chart.js?v=20261209-weekly11';
 import { createInstitutionReferences } from './institutional-ui.js?v=20261208-general9';
 import * as storage from './storage.js';
@@ -267,7 +267,7 @@ function renderFullReport(printing = false) {
   syncInputs();
   if(!printing&&document.body.dataset.view==='report')refreshReportWeekly(active,analysis);
   const key = storage.keyFor(active), state = weeklyViews.get(key) || {}, refreshed=weeklyRefreshes.get(active), weeklyResult=refreshed?.result||analysis;
-  $('report-document').innerHTML = reportMarkup(active, analysis, undefined, { ...researchControls.getAnnualEPS(), weekly: state.settings, weeklyView: state.view, printing, weeklyResult,weeklyRefreshStatus:refreshed?.status });
+  $('report-document').innerHTML = reportMarkup(active, analysis, undefined, { ...researchControls.getAnnualEPS(), weekly: state.settings, weeklyView: state.view, printing, weeklyResult,weeklyRefreshStatus:refreshed?.status,smile:{source:$('export-pe-source').value,steps:Number($('smile-steps').value),year:$('smile-year').value} });
   if (!printing) bindWeeklyChart($('report-document').querySelector('[data-weekly-report]'), active, weeklyResult, state, next => weeklyViews.set(key, next));
 }
 let titleBeforePrint;
