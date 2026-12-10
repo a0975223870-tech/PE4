@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#173c34"><meta name="description" content="本益比計算器：台股五年統計、多年 EPS 預估、自訂 PE 情境、Excel 與 PDF 總結報表。">
-  <title>本益比計算器｜PE Lab</title><link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./calculator.css?v=20261210-pdf12"><link rel="stylesheet" href="./mobile.css?v=20261207-engine1"><link rel="stylesheet" href="./research.css?v=20261207-engine1"><link rel="stylesheet" href="./weekly.css?v=20261207-engine1">
+  <title>本益比計算器｜PE Lab</title><link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./calculator.css?v=20261210-pdf12"><link rel="stylesheet" href="./mobile.css?v=20261207-engine1"><link rel="stylesheet" href="./research.css?v=20261207-engine1"><link rel="stylesheet" href="./weekly.css?v=20261207-engine1">
 <link rel="stylesheet" href="./account.css?v=20261207-engine1"><link rel="stylesheet" href="./institutional.css?v=20261207-engine1"></head>
 <body>
   <a class="skip-link" href="#main">跳至主要內容</a>
@@ -17,7 +17,7 @@
       <a href="#library" data-view="library"><span class="nav-icon">▤</span>個股檔案<span id="library-count" class="count">0</span></a>
     </nav>
     <div class="sidebar-saved"><div class="nav-caption">最近研究 <span>自動儲存</span></div><div id="recent-list"><p class="sidebar-hint">從一檔股票開始，<br>累積自己的研究資料庫。</p></div></div>
-    <div class="sidebar-bottom"><span class="local-badge">儲存在這台裝置</span><p>個股檔案可下載備份，<br>隨時匯入、接續研究。</p><button class="sidebar-settings" id="settings-button">⚙ 資料連線設定</button></div>
+    <div class="sidebar-bottom"><span class="local-badge">儲存在這台裝置</span><p>個股檔案可下載備份，<br>隨時匯入、接續研究。</p><button class="sidebar-settings" id="settings-button">⚙ 資料連線設定</button><button class="sidebar-settings" id="install-pe-lab" type="button" style="display:block;margin-top:14px">↓ 安裝 Windows APP</button></div>
   </aside>
   <div class="workspace">
     <header class="topbar"><div class="breadcrumb">研究工作台 <span>/</span> <strong id="breadcrumb-view">五年統計</strong></div><div class="topbar-meta"><button class="button account-button" id="account-button" type="button">登入／註冊</button><span>FinMind 開放資料</span><a href="https://finmind.github.io/tutor/TaiwanMarket/Technical/" target="_blank" rel="noreferrer">資料說明</a></div></header>
@@ -70,9 +70,10 @@
       <footer class="page-footer"><span>本益比計算器 <i>·</i> 把研究留給自己，把數據看得更清楚。</span><span>資料來源 FinMind · 試算結果取決於輸入假設</span></footer>
     </main>
   </div>
+  <dialog id="install-dialog"><div class="dialog-heading"><div><p class="eyebrow">PE LAB APP</p><h2>安裝 PE Lab</h2></div><button class="icon-button" type="button" data-close-install aria-label="關閉安裝說明">×</button></div><p>Windows 10／11 可使用 Microsoft Edge 或 Google Chrome，將目前網站安裝為獨立應用程式。</p><p><strong>Edge：</strong>右上角「⋯」→「應用程式」（或「更多工具」中的應用程式選單）→「將此網站安裝為應用程式」。</p><p><strong>Chrome：</strong>右上角「⋮」→「投放、儲存及分享」→「安裝網頁應用程式」或「將網頁安裝為應用程式」。</p><p>安裝後可從 Windows 開始選單開啟，並釘選至工作列。使用相同登入帳號可同步雲端個股檔案；查詢行情仍需網路。選單名稱依瀏覽器版本而異。</p></dialog>
   <dialog id="settings-dialog"><div class="dialog-heading"><div><p class="eyebrow">DATA CONNECTION</p><h2>資料連線設定</h2></div><button class="icon-button close-dialog" aria-label="關閉設定">×</button></div><p>預設使用 FinMind 公開 API。若遇到額度限制或需要登入，可填入自己的 Token。</p><form id="settings-form"><label for="finmind-token">FinMind API Token（選填）</label><input id="finmind-token" type="password" autocomplete="off" placeholder="只保留在目前分頁的記憶體"><p class="muted">Token 只會送給 FinMind，不會存入個股檔案、Excel 或瀏覽器資料庫。重新整理後需再次輸入。</p><button class="button primary" type="submit">套用設定</button></form></dialog>
   <dialog id="audit-dialog" class="audit-dialog"><div class="dialog-heading"><div><p class="eyebrow">DATA QUALITY</p><h2>每筆排除，都有原因。</h2></div><button class="icon-button close-dialog" aria-label="關閉檢核紀錄">×</button></div><p id="audit-description"></p><div id="audit-warnings"></div><div class="table-scroll"><table><thead><tr><th>日期</th><th>來源</th><th>原始低價 / EPS</th><th>排除原因</th></tr></thead><tbody id="audit-body"></tbody></table></div></dialog>
   <dialog id="account-dialog"><div class="dialog-heading"><div><p class="eyebrow">YOUR ACCOUNT</p><h2>帳號與個股儲存</h2></div><button class="icon-button close-dialog" aria-label="關閉帳號視窗">×</button></div><p id="account-user"></p><p id="account-availability" role="status"></p><div id="account-signed-out"><form id="account-form"><label id="account-email-row">Email<input id="account-email" type="email" autocomplete="username" required maxlength="254"></label><label id="account-password-row">密碼<input id="account-password" type="password" autocomplete="current-password" required minlength="1" maxlength="128"></label><div class="account-form-actions"><button class="button primary" id="account-submit" type="submit">登入</button><button class="button" id="account-register" type="button">建立帳號</button></div><button class="text-button" id="account-reset" type="button">忘記密碼</button></form></div><div id="account-signed-in" hidden><p>登入後可在個股檔案頁切換「這台裝置」或「登入帳號」。原有裝置存檔保留。</p><button class="button" id="account-logout" type="button">登出此裝置</button></div><p id="account-status" role="status" aria-live="polite"></p></dialog><input id="import-file" type="file" accept=".json,application/json" hidden><div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <noscript>請啟用 JavaScript，以使用股票查詢、試算與個股儲存功能。</noscript><script type="module" src="./app.js?v=20261210-pdf12"></script>
+  <noscript>請啟用 JavaScript，以使用股票查詢、試算與個股儲存功能。</noscript><script defer src="./install-app.js?v=20261210-win13"></script><script type="module" src="./app.js?v=20261210-win13"></script>
 </body>
 </html>

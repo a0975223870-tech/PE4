@@ -3,7 +3,7 @@ import { exportWorkbook } from './excel.js?v=20261208-auto7';
 import { createCalculator } from './calculator.js?v=20261210-pdf12';
 import { createResearchControls } from './research-ui.js?v=20261207-engine1';
 import { formatNumber, newestFirst } from './format.js?v=20261207-engine1';
-import { reportMarkup } from './report.js?v=20261210-pdf12';
+import { reportMarkup } from './report.js?v=20261210-win13';
 import { bindWeeklyChart } from './weekly-chart.js?v=20261209-weekly11';
 import { createInstitutionReferences } from './institutional-ui.js?v=20261208-general9';
 import * as storage from './storage.js';
