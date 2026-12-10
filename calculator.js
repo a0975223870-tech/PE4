@@ -5,6 +5,18 @@ const $ = id => document.getElementById(id);
 const fmt = formatNumber;
 const pct = n => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${fmt(n * 100, 1)}%` : '—';
 const yearLabel = f => f.year ? `${f.year} 年` : '未填年度';
+export function smileChartMarkup(inputs, summary, {source='history',steps,year='all'} = {}) {
+    const m=multiValuation(inputs),value=year;
+    const smile=smileValuation(inputs,summary,{source,steps});
+    if (!smile.validScenario) return `<p class="empty-table">${smile.errors.join(' ')}</p>`;
+    const forecasts = value === 'all' ? newestFirst(m.forecasts.filter(f => f.valid), 'year') : [m.forecasts[Number(value) || 0]];
+    if (!forecasts.length) return '<p class="empty-table">尚無有效年度與正值EPS。請先完成年度預估，便可顯示各年度微笑曲線。</p>';
+    const diagrams = forecasts.map(f => {
+    return `<section class="smile-year-result" data-smile-result-year="${f?.year || ''}"><h4>${yearLabel(f)}預估 · EPS ${fmt(f?.eps)} 元</h4><div class="smile-range-header">PE區間</div><div class="smile-diagram"><svg viewBox="0 0 640 350" preserveAspectRatio="none" role="img" aria-label="${yearLabel(f)}橘色U形估值示意"><path d="M150 15Q320 615 490 15" stroke="#fb702b" stroke-width="3" fill="none"/></svg>${smileBands(smile).map(b => `<div class="smile-band"><span class="smile-band-label">${b.label}</span><span class="smile-band-price"><strong>PE=${fmt(b.pe)}</strong><span class="smile-price-caption">${f?.valid ? `價格=${fmt(b.pe * f.eps)}元` : '價格待有效EPS'}</span></span><span class="smile-band-range">${fmt(b.from)}–${fmt(b.to)}</span></div>`).join('')}</div></section>`;
+    }).join('');
+    return `${diagrams}<p class="smile-chart-caption">${smile.source === 'history' ? (smile.capped?smile.referenceNote:'預期PE＝高低 PE 均值之平均價進位；原始間距＝五年高低PE均值差÷10，大於4時減半一次並增加檔數，完整涵蓋低／高PE均值，最後無條件進位。') : '採用原自訂PE情境。'}相同PE省略後共${smile.rows.length}檔。PE區間取代表值相鄰檔位；曲線為估值分層示意，非等比例價格或走勢。</p>`;
+  }
+
 export function createCalculator({ onChange, getHistoryPE }) {
   let inputs = normalizeInputs();
   function fields(prefix) {
@@ -52,17 +64,8 @@ export function createCalculator({ onChange, getHistoryPE }) {
     });
     renderSmile(m);
   }
-  function renderSmile(m = multiValuation(inputs)) {
-    const value = $('smile-year').value;
-    const smile = smileValuation(inputs, getHistoryPE?.(), { source: $('export-pe-source').value, steps: number($('smile-steps').value) });
-    if (!smile.validScenario) { $('smile-chart').innerHTML = `<p class="empty-table">${smile.errors.join(' ')}</p>`; return; }
-    const forecasts = value === 'all' ? newestFirst(m.forecasts.filter(f => f.valid), 'year') : [m.forecasts[Number(value) || 0]];
-    if (!forecasts.length) { $('smile-chart').innerHTML = '<p class="empty-table">尚無有效年度與正值EPS。請先完成年度預估，便可顯示各年度微笑曲線。</p>'; return; }
-    const tolerance = number($('smile-tolerance').value);
-    const diagrams = forecasts.map(f => {
-    return `<section class="smile-year-result" data-smile-result-year="${f?.year || ''}"><h4>${yearLabel(f)}預估 · EPS ${fmt(f?.eps)} 元</h4><div class="smile-range-header">PE區間</div><div class="smile-diagram"><svg viewBox="0 0 640 350" preserveAspectRatio="none" role="img" aria-label="${yearLabel(f)}橘色U形估值示意"><path d="M150 15Q320 615 490 15" stroke="#fb702b" stroke-width="3" fill="none"/></svg>${smileBands(smile).map(b => `<div class="smile-band"><span class="smile-band-label">${b.label}</span><span class="smile-band-price"><strong>PE=${fmt(b.pe)}</strong><span class="smile-price-caption">${f?.valid ? `價格=${fmt(b.pe * f.eps)}元` : '價格待有效EPS'}</span></span><span class="smile-band-range">${fmt(b.from)}–${fmt(b.to)}</span></div>`).join('')}</div></section>`;
-    }).join('');
-    $('smile-chart').innerHTML = `${diagrams}<p class="smile-chart-caption">${smile.source === 'history' ? (smile.capped?smile.referenceNote:'預期PE＝高低 PE 均值之平均價進位；原始間距＝五年高低PE均值差÷10，大於4時減半一次並增加檔數，完整涵蓋低／高PE均值，最後無條件進位。') : '採用原自訂PE情境。'}相同PE省略後共${smile.rows.length}檔。PE區間取代表值相鄰檔位；曲線為估值分層示意，非等比例價格或走勢。</p>`;
+  function renderSmile() {
+    $('smile-chart').innerHTML = smileChartMarkup(inputs,getHistoryPE?.(),{source:$('export-pe-source').value,steps:number($('smile-steps').value),year:$('smile-year').value});
   }
   function changed(event) {
     const el = event.target;
