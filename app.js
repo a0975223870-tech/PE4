@@ -74,26 +74,100 @@ function setView() {
   if (view === 'report') renderFullReport();
 }
 window.addEventListener('hashchange', setView);
+// FinMind requests are independent of the stock-name catalog.
 async function fm(dataset, id, start, signal) {
   const u = new URL(API); u.searchParams.set('dataset', dataset);
   if (id) u.searchParams.set('data_id', id);
   if (start) u.searchParams.set('start_date', start);
-  const signals = [AbortSignal.timeout(30000)]; if (signal) signals.push(signal);
-  const headers = token ? { Authorization: `Bearer ${token}` } : {};
-  let response;
-  try { response = await fetch(u, { headers, signal: AbortSignal.any(signals) }); }
-  catch (e) { if (e.name === 'AbortError') throw e; throw new Error('FinMind 連線失敗或逾時，請稍後重試，也可在個股檔案中開啟已存資料。'); }
-  let j; try { j = await response.json(); } catch { throw new Error('FinMind 未回傳有效資料，請稍後重試。'); }
-  if (!response.ok || j.status !== 200 || !Array.isArray(j.data)) {
-    if ([401, 402, 403, 429].includes(response.status) || [401, 402, 403, 429].includes(j.status) || /token|limit|login|額度/i.test(j.msg || '')) throw new Error('FinMind 登入或查詢額度限制，請於「資料連線設定」填入自己的 Token 後重試。');
-    throw new Error(`FinMind ${dataset} 暫時無法取得（${response.status}/${j.status ?? '未知'}）。`);
+  // The documented query parameter avoids Authorization CORS preflight failures.
+  // The token stays in this tab's memory and is sent only to FinMind over HTTPS.
+  if (token) u.searchParams.set('token', token);
+  const timeout = dataset === 'TaiwanStockInfo' ? 8000 : 30000;
+  for (let attempt=0; attempt<2; attempt++) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, {once:true});
+    const timer = setTimeout(abort, timeout);
+    try {
+      const response = await fetch(u, {signal:controller.signal,cache:'no-store',referrerPolicy:'no-referrer'});
+      let j;
+      try { j = await response.json(); } catch { j = {}; }
+      const status = Number(j.status);
+      if (response.ok && status === 200 && Array.isArray(j.data)) return j.data;
+      if ([401,402,403,429].includes(response.status) || [401,402,403,429].includes(status) || /token|limit|login|額度/i.test(j.msg || '')) {
+        throw Object.assign(new Error(`FinMind ${dataset} 認證或額度限制（${response.status}/${j.status ?? '未知'}）。請在「資料連線設定」填入自己的 Token，或稍後重試。`),{permanent:true});
+      }
+      if (response.status < 500 && !(status >= 500)) throw Object.assign(new Error(`FinMind ${dataset} 查詢失敗（HTTP ${response.status}／API ${j.status ?? '未知'}）。請確認資料權限及設定。`),{permanent:true});
+      throw new Error(`FinMind ${dataset} 服務暫時異常（HTTP ${response.status}）。`);
+    } catch(e) {
+      if (signal?.aborted) throw new DOMException('查詢取消','AbortError');
+      if (e.permanent) throw e;
+      if (attempt === 1 || dataset === 'TaiwanStockInfo') throw new Error(e.name==='AbortError' || e instanceof TypeError ? `FinMind ${dataset} 連線失敗或逾時。可重新查詢，或開啟已儲存的個股資料（非即時）。` : e.message);
+    } finally { clearTimeout(timer); signal?.removeEventListener('abort',abort); }
+    await new Promise(resolve=>setTimeout(resolve,600));
   }
-  return j.data;
+}
+const CATALOG_KEY='pe-lab-stock-catalog-v1';
+let catalogIncomplete=false;
+function readCatalogCache() {
+  try { const v=JSON.parse(localStorage.getItem(CATALOG_KEY)||'null'); return Array.isArray(v?.data)?latestCatalog(v.data):[]; } catch { return []; }
+}
+function cacheCatalog(list) {
+  try { localStorage.setItem(CATALOG_KEY,JSON.stringify({at:Date.now(),data:list})); } catch { /* optional cache */ }
+}
+async function officialCatalog() {
+  const sources=[
+    ['https://openapi.twse.com.tw/v1/opendata/t187ap03_L','twse'],
+    ['https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O','tpex'],
+    ['https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL','twse'],
+    ['https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes','tpex']
+  ];
+  const responses=await Promise.allSettled(sources.map(async ([url,type])=>{
+    const c=new AbortController(), timer=setTimeout(()=>c.abort(),6500);
+    try {
+      const response=await fetch(url,{signal:c.signal,cache:'no-store'});
+      if(!response.ok)throw new Error('官方名單無法取得');
+      const rows=await response.json();
+      if(!Array.isArray(rows))return [];
+      return rows.flatMap(x=>{
+        const stock_id=String(x['公司代號']??x.SecuritiesCompanyCode??x.CompanyCode??x.Code??x.SecuritiesCompanyCode??x['股票代號']??'').trim();
+        const stock_name=String(x['公司簡稱']??x.CompanyAbbreviation??x.CompanyName??x.Name??x.CompanyShortName??x['股票名稱']??'').trim();
+        return /^\d{4,6}[A-Z]{0,2}$/.test(stock_id)&&stock_name?[{stock_id,stock_name,type,industry_category:''}]:[];
+      });
+    } finally {clearTimeout(timer);}
+  }));
+  return latestCatalog(responses.flatMap(r=>r.status==='fulfilled'?r.value:[]));
 }
 async function catalog() {
-  if (!catalogPromise) catalogPromise = fm('TaiwanStockInfo').then(latestCatalog).then(list => {
-    if (!list.length) throw new Error('股票名單暫時為空，請稍後重試。'); return list;
-  }).catch(e => { catalogPromise = null; throw e; }); return catalogPromise;
+  if (!catalogPromise) catalogPromise=(async()=>{
+    try {
+      const list=latestCatalog(await fm('TaiwanStockInfo'));
+      if(!list.length)throw new Error('股票名單暫時為空');
+      catalogIncomplete=false; cacheCatalog(list); return list;
+    } catch(e) {
+      catalogIncomplete=true;
+      const cached=readCatalogCache();
+      if(cached.length)return cached;
+      const list=await officialCatalog();
+      if(list.length){cacheCatalog(list);return list;}
+      return [];
+    }
+  })().then(list=>{if(catalogIncomplete)catalogPromise=null;return list;}).catch(e=>{catalogPromise=null;throw e;});
+  return catalogPromise;
+}
+async function lookupStock(query) {
+  const list=await catalog();
+  try{return resolveStock(query,list);}
+  catch(e){
+    const code=normalize(query).split(/\s+/)[0];
+    if(catalogIncomplete && /^\d{4,6}[A-Z]{0,2}$/.test(code)){
+      const saved=active?.stock.id===code?active.stock:null;
+      return {stock_id:code,stock_name:saved?.name||code,type:saved?.market||'',industry_category:saved?.industry||''};
+    }
+    if(catalogIncomplete && !list.length)throw new Error('股票名稱名單暫時無法取得，請直接輸入股票代號（例如 2330），仍可嘗試查詢行情。');
+    throw e;
+  }
 }
 let suggestionRequest = 0, suggestionIndex = -1, suggestionItems = [], composingQuery = false;
 function closeSuggestions() {
@@ -145,7 +219,7 @@ async function search(event) {
   error(''); $('search-button').disabled = true; $('search-button').textContent = '查詢中…'; $('search-card')?.setAttribute('aria-busy', 'true');
   $('search-status').textContent = '正在確認股票名稱與資料範圍…';
   try {
-    const found = resolveStock(query, await catalog());
+    const found = await lookupStock(query);
     if (id !== requestId) return;
     const endYear = Number($('end-year').value), start = `${endYear - 4}-01-01`;
     $('search-status').textContent = `正在取得 ${found.stock_id} ${found.stock_name} 的行情、EPS 與公司行動資料…`;
