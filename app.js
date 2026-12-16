@@ -109,7 +109,7 @@ async function fm(dataset, id, start, signal) {
   }
 }
 const CATALOG_KEY='pe-lab-stock-catalog-v1';
-let catalogIncomplete=false;
+let catalogIncomplete=false, catalogRetryAt=0;
 function readCatalogCache() {
   try { const v=JSON.parse(localStorage.getItem(CATALOG_KEY)||'null'); return Array.isArray(v?.data)?latestCatalog(v.data):[]; } catch { return []; }
 }
@@ -131,8 +131,8 @@ async function officialCatalog() {
       const rows=await response.json();
       if(!Array.isArray(rows))return [];
       return rows.flatMap(x=>{
-        const stock_id=String(x['公司代號']??x.SecuritiesCompanyCode??x.CompanyCode??x.Code??x.SecuritiesCompanyCode??x['股票代號']??'').trim();
-        const stock_name=String(x['公司簡稱']??x.CompanyAbbreviation??x.CompanyName??x.Name??x.CompanyShortName??x['股票名稱']??'').trim();
+        const stock_id=String(x['公司代號']??x.SecuritiesCompanyCode??x.CompanyCode??x.Code??x['股票代號']??x['代號']??'').trim();
+        const stock_name=String(x['公司簡稱']??x.CompanyAbbreviation??x.CompanyShortName??x.Name??x.SecuritiesCompanyName??x.CompanyName??x['股票名稱']??x['名稱']??'').trim();
         return /^\d{4,6}[A-Z]{0,2}$/.test(stock_id)&&stock_name?[{stock_id,stock_name,type,industry_category:''}]:[];
       });
     } finally {clearTimeout(timer);}
@@ -140,7 +140,8 @@ async function officialCatalog() {
   return latestCatalog(responses.flatMap(r=>r.status==='fulfilled'?r.value:[]));
 }
 async function catalog() {
-  if (!catalogPromise) catalogPromise=(async()=>{
+  if(catalogIncomplete && Date.now() >= catalogRetryAt) catalogPromise=null;
+  if (!catalogPromise) { catalogRetryAt=Date.now()+5*60*1000; catalogPromise=(async()=>{
     try {
       const list=latestCatalog(await fm('TaiwanStockInfo'));
       if(!list.length)throw new Error('股票名單暫時為空');
@@ -153,7 +154,7 @@ async function catalog() {
       if(list.length){cacheCatalog(list);return list;}
       return [];
     }
-  })().then(list=>{if(catalogIncomplete)catalogPromise=null;return list;}).catch(e=>{catalogPromise=null;throw e;});
+  })().catch(e=>{catalogPromise=null;throw e;}); }
   return catalogPromise;
 }
 async function lookupStock(query) {
@@ -418,7 +419,7 @@ $('import-file').onchange = async event => {
 $('settings-button').onclick = () => $('settings-dialog').showModal();
 // A mobile-accessible settings control belongs beside the connection source.
 const mobileSettings = document.createElement('button'); mobileSettings.type = 'button'; mobileSettings.className = 'text-button connection-settings'; mobileSettings.textContent = '連線設定'; mobileSettings.onclick = () => $('settings-dialog').showModal(); document.querySelector('.topbar-meta').prepend(mobileSettings);
-$('settings-form').onsubmit = event => { event.preventDefault(); token = $('finmind-token').value.trim(); $('finmind-token').value = ''; catalogPromise = null; $('settings-dialog').close(); toast(token ? '已套用 Token，僅在目前分頁有效。' : '已切換為公開 API。'); };
+$('settings-form').onsubmit = event => { event.preventDefault(); token = $('finmind-token').value.trim(); $('finmind-token').value = ''; catalogPromise = null; catalogRetryAt=0; catalogIncomplete=false; $('settings-dialog').close(); toast(token ? '已套用 Token，僅在目前分頁有效。' : '已切換為公開 API。'); };
 for (const button of document.querySelectorAll('.close-dialog')) button.onclick = () => button.closest('dialog').close();
 for (const dialog of document.querySelectorAll('dialog')) dialog.addEventListener('click', event => { if (event.target === dialog && (event.clientX < dialog.getBoundingClientRect().left || event.clientX > dialog.getBoundingClientRect().right || event.clientY < dialog.getBoundingClientRect().top || event.clientY > dialog.getBoundingClientRect().bottom)) dialog.close(); });
 $('open-audit').onclick = () => {
