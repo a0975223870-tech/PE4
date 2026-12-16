@@ -211,6 +211,54 @@ $('stock-query').addEventListener('keydown', event => {
 $('stock-suggestions').addEventListener('mousedown', event => { if (event.target.closest('[data-stock-option]')) event.preventDefault(); });
 $('stock-suggestions').addEventListener('click', event => { const option = event.target.closest('[data-stock-option]'); if (option) chooseSuggestion(Number(option.dataset.stockOption)); });
 document.addEventListener('pointerdown', event => { if (!event.target.closest('.search-field')) closeSuggestions(); });
+
+// Independent exchange price fallback: unadjusted daily OHLCV, never adjusted close.
+async function exchangePrices(stock,start,signal,onProgress) {
+  if(stock.type==='emerging')throw new Error('興櫃暫無官方歷史備援');
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const months=[];
+  for(let y=Number(start.slice(0,4)),m=Number(start.slice(5,7)); y*12+m<=Number(today.slice(0,4))*12+Number(today.slice(5,7)); m++){if(m===13){y++;m=1;} if(y*12+m>Number(today.slice(0,4))*12+Number(today.slice(5,7)))break;months.push([y,m]);}
+  const code=stock.stock_id, pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const numeric=v=>{const t=String(v??'').trim().replaceAll(',','');return /^[+-]?\d+(?:\.\d+)?$/.test(t)?Number(t):null;};
+  async function month(market,y,m){
+    if(signal?.aborted)throw new DOMException('查詢取消','AbortError');
+    const mm=String(m).padStart(2,'0'), u=market==='tpex'?new URL('https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock'):new URL('https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY');
+    u.searchParams.set('date',market==='tpex'?`${y}/${mm}/01`:`${y}${mm}01`);u.searchParams.set(market==='tpex'?'code':'stockNo',code);u.searchParams.set('response','json');
+    const c=new AbortController(),abort=()=>c.abort(),timer=setTimeout(abort,10000);
+    signal?.addEventListener('abort',abort,{once:true});
+    try{
+      const response=await fetch(u,{signal:c.signal,cache:'no-store'});
+      if(!response.ok)throw new Error(`交易所 HTTP ${response.status}`);
+      const j=await response.json(), table=market==='tpex'?j.tables?.[0]:j, rows=table?.data, fields=table?.fields;
+      if(!Array.isArray(rows)||!Array.isArray(fields))throw new Error('交易所未回傳可驗證的日行情');
+      const find=(re)=>fields.findIndex(x=>re.test(String(x)));
+      const dateIndex=find(/日期/),vol=find(/成交股數|成交仟股|成交千股|成交張數|成交量/),op=find(/開盤/),hi=find(/最高/),lo=find(/最低/),cl=find(/收盤/);
+      if([dateIndex,vol,op,hi,lo,cl].some(x=>x<0))throw new Error('交易所行情欄位格式不同，已停止以免誤算');
+      const multiplier=/仟股|千股|張/.test(String(fields[vol]))?1000:1;
+      return rows.flatMap(v=>{
+        const d=String(v[dateIndex]??'').match(/(\d{2,4})\/(\d{1,2})\/(\d{1,2})/); if(!d)return [];
+        const yy=Number(d[1])<1911?Number(d[1])+1911:Number(d[1]), date=`${yy}-${d[2].padStart(2,'0')}-${d[3].padStart(2,'0')}`;
+        if(yy!==y||Number(d[2])!==m||date<start||date>today)return [];
+        const volume=numeric(v[vol]),open=numeric(v[op]),max=numeric(v[hi]),min=numeric(v[lo]),close=numeric(v[cl]);
+        if([volume,open,max,min,close].some(n=>n===null))return [];
+        return [{date,stock_id:code,Trading_Volume:volume*multiplier,open,max,min,close,source:market==='tpex'?'TPEx':'TWSE'}];
+      });
+    }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
+  }
+  let market=stock.type==='tpex'?'tpex':'twse',first;
+  const recent=months.at(-1);if(!recent)throw new Error('行情日期範圍無效');
+  // First probe one recent month; do not flood exchange endpoints when blocked.
+  try{first=await month(market,...recent);if(!first.length)throw new Error('近期無行情');}
+  catch(e){if(signal?.aborted)throw e;if(stock.type==='twse'||stock.type==='tpex')throw e;market=market==='twse'?'tpex':'twse';first=await month(market,...recent);if(!first.length)throw new Error('近期無行情');}
+  const all=[...first];
+  for(let i=months.length-2;i>=0;i--){
+    await pause(400); if(signal?.aborted)throw new DOMException('查詢取消','AbortError');
+    onProgress?.(months.length-i,months.length);
+    const rows=await month(market,...months[i]); all.push(...rows);
+  }
+  return {rows:all,source:market==='tpex'?'櫃買中心 TPEx':'證交所 TWSE'};
+}
+
 async function search(event) {
   event?.preventDefault();
   closeSuggestions();
@@ -225,12 +273,38 @@ async function search(event) {
     const endYear = Number($('end-year').value), start = `${endYear - 4}-01-01`;
     $('search-status').textContent = `正在取得 ${found.stock_id} ${found.stock_name} 的行情、EPS 與公司行動資料…`;
     const specs = [['prices', 'TaiwanStockPrice', found.stock_id], ['financials', 'TaiwanStockFinancialStatements', found.stock_id], ['dividends', 'TaiwanStockDividend', found.stock_id], ['splits', 'TaiwanStockSplitPrice', null], ['parChanges', 'TaiwanStockParValueChange', null]];
-    const fetched = await Promise.allSettled(specs.map(([, ds, stockId]) => fm(ds, stockId, start, signal)));
-    if (id !== requestId) return;
-    if (fetched[0].status === 'rejected') throw fetched[0].reason;
     const raw = {}, checks = {}, warnings = [];
-    fetched.forEach((r, i) => { const key = specs[i][0]; raw[key] = r.status === 'fulfilled' ? r.value.filter(x => !x.stock_id || x.stock_id === found.stock_id) : []; checks[key] = r.status === 'fulfilled'; if (r.status === 'rejected') warnings.push(`${specs[i][1]} 未完成：${r.reason.message}`); });
-    if (!raw.prices.length) throw new Error('此標的在查詢期間沒有股價資料，請確認年度或改查其他股票。');
+    let priceSource='FinMind';
+    try {
+      raw.prices=await fm('TaiwanStockPrice',found.stock_id,start,signal);
+      if(!raw.prices.length)throw new Error('FinMind 未回傳股價');
+    }catch(e){
+      if(signal.aborted)throw e;
+      $('search-status').textContent='FinMind 行情無法取得，正在檢查官方交易所備援…';
+      try{
+        const official=await exchangePrices(found,start,signal,(n,total)=>{if(id===requestId)$('search-status').textContent=`官方交易所歷史行情 ${n}/${total} 個月…`;});
+        raw.prices=official.rows; priceSource=official.source;
+        if(!raw.prices.length)throw new Error('官方備援沒有行情');
+        warnings.push(`歷史股價改用 ${priceSource} 未還原日行情；EPS 與公司行動仍由 FinMind 取得。`);
+      }catch(backupError){
+        if(signal.aborted)throw backupError;
+        const savedKey=storage.keyFor({stock:{id:found.stock_id},endYear});
+        let saved=active&&storage.keyFor(active)===savedKey?active:null;
+        if(!saved)try{saved=(await repository().get(savedKey))?.snapshot;}catch{}
+        if(id!==requestId)return;
+        if(saved){openSnapshot(validateSnapshot(saved),'saved');location.hash='overview';error(`即時行情更新失敗：${e.message}；官方備援：${backupError.message}。已開啟原存檔，非最新行情。`);$('search-status').textContent='已保留原始存檔，未覆蓋資料。';return;}
+        throw new Error(`${e.message} 官方交易所備援亦未完成（${backupError.message}）。目前無可用存檔；請確認網路或 FinMind Token，未產生估值。`);
+      }
+    }
+    if(id!==requestId)return;
+    checks.prices=true;
+    raw.prices=raw.prices.filter(x=>x.stock_id===found.stock_id);
+    // Avoid competing with the main long-range price request.
+    const remaining=specs.slice(1);
+    const fetched=await Promise.allSettled(remaining.map(([,ds,stockId])=>fm(ds,stockId,start,signal)));
+    if(id!==requestId)return;
+    fetched.forEach((r,i)=>{const key=remaining[i][0];raw[key]=r.status==='fulfilled'?r.value.filter(x=>!x.stock_id||x.stock_id===found.stock_id):[];checks[key]=r.status==='fulfilled';if(r.status==='rejected')warnings.push(`${remaining[i][1]} 未完成：${r.reason.message}`);});
+    if(!raw.prices.length)throw new Error('此標的沒有通過代號檢核的行情');
     const snapshot = validateSnapshot({ schema: 'pe-lab/1', stock: { id: found.stock_id, name: found.stock_name, industry: found.industry_category, market: found.type }, endYear, fetchedAt: new Date().toISOString(), raw, checks, warnings, inputs: {} });
     const result = analyze(snapshot);
     if (!result.prices.length) throw new Error('取得的行情沒有通過價格與成交量檢核，因此未產生估值。');
@@ -240,8 +314,8 @@ async function search(event) {
     if(id!==requestId)return;
     snapshot.inputs = { ...normalizeInputs(previous?.inputs), current: result.latest?.close ?? null };
     openSnapshot(snapshot, 'live'); location.hash = 'overview';
-    await persist(snapshot);
-    if (id === requestId) $('search-status').textContent = warnings.length ? `查詢完成；有 ${warnings.length} 項資料未取得，受影響的 PE 已停用。請查看資料檢核。` : '查詢完成，已依檢核規則重新計算。';
+    if(previous && Object.values(checks).some(v=>!v)){ $('save-status').textContent='部分資料未取得，已保留舊存檔，未自動覆蓋。'; } else await persist(snapshot);
+    if(id===requestId)$('search-status').textContent=Object.values(checks).some(v=>!v)?`股價來源：${priceSource}；部分 EPS／公司行動資料未取得，受影響的 PE 已停用。請查看資料檢核。`:`查詢完成，股價來源：${priceSource}，已依檢核規則重新計算。`;
   } catch (e) { if (id === requestId && e.name !== 'AbortError') { error(e.message); $('search-status').textContent = ''; } }
   finally { if (id === requestId) { $('search-button').disabled = false; $('search-button').textContent = '查詢個股'; $('search-card')?.removeAttribute('aria-busy'); } }
 }
