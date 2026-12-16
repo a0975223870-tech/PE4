@@ -322,6 +322,51 @@ async function search(event) {
 $('search-form').addEventListener('submit', search);
 $('clear-query').onclick = () => { $('stock-query').value = ''; closeSuggestions(); $('stock-query').focus(); };
 $('example-search').onclick = () => { $('stock-query').value = '3037'; search(); };
+// These actions do not change network policy or create a market-data proxy.
+async function openExistingResearch() {
+  const query=normalize($('stock-query').value), endYear=Number($('end-year').value);
+  if(!query){error('請輸入股票代號或名稱。');return;}
+  const button=$('open-saved-research'), source=repository(), epoch=storageEpoch;
+  const id=++requestId;searchController?.abort();closeSuggestions();
+  error('');button.disabled=true;
+  $('search-status').textContent='正在尋找目前儲存位置的研究檔案（不連線 FinMind）…';
+  try{
+    let record;
+    const code=query.split(/\s+/)[0];
+    if(/^\d{4,6}[A-Z]{0,2}$/.test(code))record=await source.get(storage.keyFor({stock:{id:code},endYear}));
+    else{
+      const records=(await source.list()).filter(x=>Number(x.endYear)===endYear);
+      const candidates=records.filter(x=>normalize(x.stock?.name||'')===query);
+      if(candidates.length>1)throw Error('有多個相符的研究檔案，請改用股票代號。');
+      if(candidates.length===1)record=await source.get(candidates[0].key);
+    }
+    if(epoch!==storageEpoch||id!==requestId)return;
+    if(!record?.snapshot)throw Error('目前儲存位置找不到這個截止年度的個股檔案。請到「我的個股檔案」切換登入帳號或匯入檔案。');
+    openSnapshot(validateSnapshot(record.snapshot),'saved');
+    location.hash='overview';
+    $('search-status').textContent='已開啟既有研究快照；未向 FinMind 請求，並非最新行情。';
+  }catch(e){if(id===requestId&&epoch===storageEpoch){error(e.message);$('search-status').textContent='';}}
+  finally{button.disabled=false;if(id===requestId){$('search-button').disabled=false;$('search-button').textContent='查詢個股';$('search-card')?.removeAttribute('aria-busy');}}
+}
+async function diagnoseFinMind() {
+  const button=$('diagnose-finmind'), out=$('connection-diagnostic');
+  button.disabled=true;out.hidden=false;out.textContent='正在測試 FinMind 直接連線（公開短期行情，不使用 Token）…';
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),12000);
+  const start=new Date(Date.now()-7*86400000).toISOString().slice(0,10);
+  const u=new URL(API);u.searchParams.set('dataset','TaiwanStockPrice');u.searchParams.set('data_id','2454');u.searchParams.set('start_date',start);
+  const begin=performance.now();
+  try{
+    const response=await fetch(u,{signal:controller.signal,cache:'no-store',referrerPolicy:'no-referrer'});
+    const j=await response.json().catch(()=>null), ms=Math.round(performance.now()-begin);
+    if(response.ok&&Number(j?.status)===200&&Array.isArray(j.data))out.textContent=`直接連線正常：HTTP ${response.status}／API ${j.status}，${j.data.length} 筆行情，${ms} ms。若完整查詢仍失敗，請檢查長區間資料或其他資料集。`;
+    else out.textContent=`直接連線已回應但未成功：HTTP ${response.status}／API ${j?.status??'未知'}，${ms} ms。請向資訊部門或資料商確認權限、額度及回應。`;
+  }catch(e){
+    out.textContent=e.name==='AbortError'?'直接連線超過 12 秒未完成；可能為網路、代理、防火牆或服務延遲。請由資訊部門確認。':'瀏覽器未取得可讀取的回應；可能為 DNS、代理、防火牆、TLS 或 CORS。此測試無法單獨判定是哪一項。請由資訊部門確認。';
+  }finally{clearTimeout(timer);button.disabled=false;}
+}
+$('open-saved-research').addEventListener('click',openExistingResearch);
+$('diagnose-finmind').addEventListener('click',diagnoseFinMind);
+
 function openSnapshot(snapshot, origin = 'saved') {
   active = snapshot; activeStore=repository(); unsavedInputs=false; analysis = analyze(snapshot);
   document.body.classList.add('has-research');
