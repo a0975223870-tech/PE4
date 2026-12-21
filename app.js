@@ -396,7 +396,20 @@ function startQuoteCard(snapshot, latest) {
       $('metric-quote-title').textContent='最新成交價';
       $('metric-close').textContent=Number(q.z).toLocaleString('zh-TW',{maximumFractionDigits:4});
       $('metric-date').textContent=date+' '+q.t+' · '+(age<=120000?'近期成交':'最近成交（非即時）')+' · TWSE MIS';
-    }catch{if(generation===quoteGeneration&&active===snapshot)fallback();}
+     }catch{
+      // Daily close fallback is independent of the intraday MIS endpoint.
+      try{
+        const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+        const rows=await fm('TaiwanStockPrice',code,new Date(Date.now()-10*86400000).toISOString().slice(0,10),undefined);
+        const row=rows.filter(x=>String(x.stock_id)===code&&Number(x.close)>0&&x.date<=day).sort((a,b)=>b.date.localeCompare(a.date))[0];
+        if(generation!==quoteGeneration||active!==snapshot)return;
+        if(row&&(!latest?.date||row.date>=latest.date)){
+          $('metric-quote-title').textContent='最近收盤價';
+          $('metric-close').textContent=format(Number(row.close));
+          $('metric-date').textContent=row.date+' 收盤 · FinMind（日行情）';
+        }else fallback();
+      }catch{if(generation===quoteGeneration&&active===snapshot)fallback();}
+    }
     finally{clearTimeout(timeout);if(generation===quoteGeneration&&active===snapshot)quoteTimer=setTimeout(refresh,30000);}
   }
   refresh();
