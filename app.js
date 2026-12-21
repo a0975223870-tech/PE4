@@ -390,6 +390,8 @@ function startQuoteCard(snapshot, latest) {
       if(!q)throw Error('no trade');
       const date=q.d.slice(0,4)+'-'+q.d.slice(4,6)+'-'+q.d.slice(6,8);
       if(latest?.date&&date<latest.date)throw Error('older quote');
+      const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+      if(date<today)throw Error('stale MIS quote');
       const stamp=Date.parse(date+'T'+q.t+'+08:00'), age=Date.now()-stamp;
       if(!Number.isFinite(stamp)||age< -60000)throw Error('invalid quote time');
       if(generation!==quoteGeneration||active!==snapshot)return;
@@ -400,13 +402,31 @@ function startQuoteCard(snapshot, latest) {
       // Daily close fallback is independent of the intraday MIS endpoint.
       try{
         const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-        const rows=await fm('TaiwanStockPrice',code,new Date(Date.now()-10*86400000).toISOString().slice(0,10),undefined);
+        const official=async()=>{
+          const urls=['https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date='+day.replaceAll('-','')+'&stockNo='+encodeURIComponent(code)+'&response=json','https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock?date='+day.replaceAll('-','/')+'&code='+encodeURIComponent(code)+'&response=json'];
+          const results=await Promise.allSettled(urls.map(async url=>{
+            const response=await fetch(url,{signal:AbortSignal.timeout(8000),cache:'no-store'});
+            if(!response.ok)throw Error('official HTTP '+response.status);
+            const j=await response.json(), table=j.tables?.[0]||j;
+            const fields=table.fields||[], di=fields.findIndex(x=>/日期/.test(x)), ci=fields.findIndex(x=>/收盤/.test(x));
+            if(di<0||ci<0||!Array.isArray(table.data))return [];
+            return table.data.flatMap(x=>{
+              const m=String(x[di]).match(/^(\d{2,4})\/(\d{1,2})\/(\d{1,2})$/);
+              if(!m)return [];
+              const y=Number(m[1]),date=(y<1911?y+1911:y)+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'),close=Number(String(x[ci]).replaceAll(',',''));
+              return date<=day&&close>0?[{stock_id:code,date,close,quoteSource:url.includes('tpex.org')?'TPEx':'TWSE'}]:[];
+            });
+          }));
+          return results.flatMap(x=>x.status==='fulfilled'?x.value:[]);
+        };
+        const results=await Promise.allSettled([official(),fm('TaiwanStockPrice',code,new Date(Date.now()-10*86400000).toISOString().slice(0,10),undefined)]);
+        const rows=results.flatMap(x=>x.status==='fulfilled'?x.value:[]);
         const row=rows.filter(x=>String(x.stock_id)===code&&Number(x.close)>0&&x.date<=day).sort((a,b)=>b.date.localeCompare(a.date))[0];
         if(generation!==quoteGeneration||active!==snapshot)return;
         if(row&&(!latest?.date||row.date>=latest.date)){
           $('metric-quote-title').textContent='最近收盤價';
           $('metric-close').textContent=format(Number(row.close));
-          $('metric-date').textContent=row.date+' 收盤 · FinMind（日行情）';
+          $('metric-date').textContent=row.date+' 收盤 · '+(row.quoteSource||'FinMind')+'（日行情）';
         }else fallback();
       }catch{if(generation===quoteGeneration&&active===snapshot)fallback();}
     }
