@@ -367,6 +367,40 @@ async function diagnoseFinMind() {
 $('open-saved-research').addEventListener('click',openExistingResearch);
 $('diagnose-finmind').addEventListener('click',diagnoseFinMind);
 
+// Quote card only: never change valuation inputs or saved historical data.
+let quoteTimer, quoteAbort, quoteGeneration=0;
+function startQuoteCard(snapshot, latest) {
+  clearTimeout(quoteTimer); quoteAbort?.abort();
+  const generation=++quoteGeneration, code=String(snapshot.stock.id);
+  const fallback=()=>{ $('metric-quote-title').textContent='最近收盤價'; $('metric-close').textContent=format(latest?.close); $('metric-date').textContent=latest?`${latest.date} 收盤 · 非即時報價`:'查無有效價格'; };
+  fallback();
+  if(!/^\d{4,6}[A-Z]{0,2}$/.test(code))return;
+  async function refresh(){
+    if(generation!==quoteGeneration||active!==snapshot)return;
+    if(document.hidden){quoteTimer=setTimeout(refresh,30000);return;}
+    const c=new AbortController();quoteAbort=c;const timeout=setTimeout(()=>c.abort(),8000);
+    try{
+      const market=String(snapshot.stock.market||'').toLowerCase();
+      const channels=market==='twse'?'tse_'+code+'.tw':market==='tpex'?'otc_'+code+'.tw':'tse_'+code+'.tw|otc_'+code+'.tw';
+      const u=new URL('https://mis.twse.com.tw/stock/api/getStockInfo.jsp');u.searchParams.set('ex_ch',channels);u.searchParams.set('json','1');u.searchParams.set('delay','0');u.searchParams.set('_',String(Date.now()));
+      const response=await fetch(u,{signal:c.signal,cache:'no-store'});
+      if(!response.ok)throw Error('quote unavailable');
+      const j=await response.json();
+      const q=j.msgArray?.find(x=>String(x.c)===code&&Number(x.z)>0&&/^\d{8}$/.test(x.d)&&/^\d{2}:\d{2}:\d{2}$/.test(x.t));
+      if(!q)throw Error('no trade');
+      const date=q.d.slice(0,4)+'-'+q.d.slice(4,6)+'-'+q.d.slice(6,8);
+      if(latest?.date&&date<latest.date)throw Error('older quote');
+      const stamp=Date.parse(date+'T'+q.t+'+08:00'), age=Date.now()-stamp;
+      if(!Number.isFinite(stamp)||age< -60000)throw Error('invalid quote time');
+      if(generation!==quoteGeneration||active!==snapshot)return;
+      $('metric-quote-title').textContent='最新成交價';
+      $('metric-close').textContent=Number(q.z).toLocaleString('zh-TW',{maximumFractionDigits:4});
+      $('metric-date').textContent=date+' '+q.t+' · '+(age<=120000?'近期成交':'最近成交（非即時）')+' · TWSE MIS';
+    }catch{if(generation===quoteGeneration&&active===snapshot)fallback();}
+    finally{clearTimeout(timeout);if(generation===quoteGeneration&&active===snapshot)quoteTimer=setTimeout(refresh,30000);}
+  }
+  refresh();
+}
 function openSnapshot(snapshot, origin = 'saved') {
   active = snapshot; activeStore=repository(); unsavedInputs=false; analysis = analyze(snapshot);
   document.body.classList.add('has-research');
@@ -383,7 +417,7 @@ function openSnapshot(snapshot, origin = 'saved') {
   $('save-status').textContent = origin === 'saved' ? `已開啟${repository().scope==='local'?'裝置':'帳號'}快照；資料不會自動更新，按「查詢個股」可重新擷取。` : origin === 'import' ? '已重新檢核匯入資料；這是檔案快照，非即時行情。' : `正在儲存到${repository().scope==='local'?'此瀏覽器':'登入帳號'}…`;
   const { rows, summary: s, audit, latest } = analysis;
   const peReference=historicalPE(s);
-  $('metric-close').textContent = format(latest?.close); $('metric-date').textContent = latest ? `${latest.date} 收盤 · 非即時報價` : '查無有效價格';
+  startQuoteCard(snapshot, latest);
   $('metric-eps').textContent = format(s.avgEps); $('metric-eps-note').textContent = `原始各期合計 · 有效 ${s.epsYears} / 5 年`;
   $('metric-pe').textContent = `${format(s.avgL, 1)} / ${format(s.avgH, 1)}`; $('metric-pe-note').textContent = `採用 ${s.peYears} 個全年正 EPS 且通過檢核年度`; $('metric-pe-mean').textContent = `高低 PE 均值之平均價：${format(s.meanPE)} 倍${peReference.capped?"；估值參考45倍（原均值超過45倍）":""}`;
   const excluded = audit.filter(a => a.source === '股價').length;
